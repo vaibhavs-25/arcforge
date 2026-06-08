@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "capabilityos"
+version = "0.1.0"
+description = "AWS-native infrastructure layer enabling AI agents to discover, generate, and invoke capabilities on demand"
+requires-python = ">=3.12"
+dependencies = [
+    "aws-cdk-lib==2.170.0",
+    "constructs>=10.0.0,<11.0.0",
+    "pydantic==2.10.6",
+    "boto3==1.37.14",
+    "psycopg2-binary==2.9.10",
+    "openapi-spec-validator==0.7.1",
+    "pyyaml==6.0.2",
+    "jsonschema==4.23.0",
+    "python-jose[cryptography]==3.4.0",
+    "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.5",
+    "pytest-asyncio==0.25.3",
+    "hypothesis==6.130.0",
+    "moto[all]==5.0.27",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*", "infrastructure*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
