@@ -1,0 +1,20 @@
+{
+  "mappings": {
+    "properties": {
+      "capability_id": { "type": "keyword" },
+      "name": { "type": "text", "analyzer": "standard" },
+      "description": { "type": "text", "analyzer": "standard" },
+      "description_vector": {
+        "type": "knn_vector",
+        "dimension": 1536,
+        "method": { "name": "hnsw", "engine": "nmslib", "space_type": "cosinesimil" }
+      },
+      "provider_id": { "type": "keyword" },
+      "category": { "type": "keyword" },
+      "tags": { "type": "keyword" },
+      "maintenance_status": { "type": "keyword" },
+      "reliability_score": { "type": "float" },
+      "created_at": { "type": "date" }
+    }
+  }
+}

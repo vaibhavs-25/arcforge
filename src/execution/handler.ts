@@ -1,0 +1,464 @@
+// ---------------------------------------------------------------------------
+// Execution Lambda handler — capability invocation proxy
+// Requirements: 8.1–8.7, 10.2, 12.4, 15.1, 15.4
+// ---------------------------------------------------------------------------
+
+import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
+import Ajv from 'ajv';
+import { createLogger } from '../common/logger.js';
+import { getSql } from '../common/db.js';
+import { authenticateRequest } from '../auth/authenticator.js';
+import { authorizeAction, Action } from '../auth/authorizer.js';
+import { getCapabilityById, incrementSuccessCounter, incrementFailureCounter } from '../registry/repository.js';
+import { getVersion } from '../registry/versionRepository.js';
+import { CapabilityCircuitBreaker, CircuitState } from './circuit_breaker.js';
+import { publishLifecycleEvent } from '../common/events.js';
+import { EventBridgeConstants, ErrorCode } from '../common/constants.js';
+import {
+  buildErrorResponse,
+  ValidationError,
+  NotFoundError,
+  CapabilityOsError,
+} from '../common/errors.js';
+import {
+  publishApiRequestMetric,
+  publishApiLatencyMetric,
+  publishInvocationSuccessMetric,
+} from '../common/metrics.js';
+import { trackRequest } from '../common/rate_limiter.js';
+
+// ---------------------------------------------------------------------------
+// Lambda handler
+// ---------------------------------------------------------------------------
+
+export async function handler(
+  event: APIGatewayProxyEvent,
+): Promise<APIGatewayProxyResult> {
+  const requestId = event.requestContext?.requestId ?? crypto.randomUUID();
+  const logger = createLogger(requestId, 'execution-proxy');
+
+  const method = event.httpMethod.toUpperCase();
+  const path = event.resource;
+
+  logger.info('execution.start', `${method} ${path}`, { method, path });
+
+  try {
+    await publishApiRequestMetric(`${method} ${path}`);
+  } catch (err) {
+    logger.warn('execution.metrics_failed', 'Failed to publish request metric', { error: (err as Error).message });
+  }
+
+  let sql;
+  try {
+    sql = getSql();
+  } catch (err) {
+    logger.error('execution.db_connection_error', (err as Error).message);
+    return jsonResponse(500, buildErrorResponse('INTERNAL_ERROR', 'Database connection failed', { requestId }));
+  }
+
+  try {
+    // 1. Authenticate caller (Requirement 9.1)
+    const authContext = await authenticateRequest(
+      event.headers['Authorization'] ?? event.headers['authorization'],
+      sql,
+    );
+
+    // Enforce authorization (Requirement 9.5: all authenticated identities can invoke)
+    authorizeAction(authContext, Action.INVOKE);
+
+    // Rate limiting tracking (Task 11.3 / Requirements 13.x)
+    let rateLimitResult: any = null;
+    if (authContext.apiKeyId) {
+      const rl = await trackRequest(sql, authContext.apiKeyId, 'invoke');
+      rateLimitResult = rl;
+
+      if (!rl.allowed) {
+        const resetSeconds = Math.max(1, Math.ceil((rl.resetTime.getTime() - Date.now()) / 1000));
+        const limitHeaders = {
+          'Retry-After': String(resetSeconds),
+          'X-RateLimit-Limit': String(rl.limit),
+          'X-RateLimit-Remaining': String(rl.remaining),
+          'X-RateLimit-Reset': rl.resetTime.toISOString(),
+        };
+
+        logger.warn('execution.rate_limited', 'API Key rate limit exceeded', {
+          api_key_id: authContext.apiKeyId,
+        });
+
+        // Write invocation tracking record for rejection (Requirement 15.4)
+        await insertInvocationRecord(sql, {
+          capabilityId: event.pathParameters?.['capability_id'] || '',
+          callerId: authContext.identityId,
+          versionNumber: 0,
+          status: 'rejected',
+          errorCode: 'RATE_LIMIT_EXCEEDED',
+        });
+
+        return jsonResponse(
+          429,
+          buildErrorResponse('RATE_LIMIT_EXCEEDED', 'Rate limit exceeded. Please try again later.'),
+          limitHeaders,
+        );
+      }
+    }
+
+    const capabilityId = event.pathParameters?.['capability_id'];
+    if (!capabilityId) {
+      throw new ValidationError('Missing capability ID in path');
+    }
+
+    // 2. Fetch capability metadata (Requirement 8.3)
+    const capability = await getCapabilityById(sql, capabilityId);
+    if (!capability) {
+      throw new NotFoundError(`Capability '${capabilityId}' not found`);
+    }
+
+    // Parse request body for invocation request details
+    const body = parseJsonBody(event.body);
+    const inputParams = (body['parameters'] as Record<string, unknown>) ?? {};
+    const requestedVersion = body['version'] !== undefined ? Number(body['version']) : undefined;
+
+    let schema: Record<string, unknown>;
+    let invocationMethod: Record<string, any>;
+    let versionNumber: number;
+
+    if (requestedVersion !== undefined) {
+      if (isNaN(requestedVersion)) {
+        throw new ValidationError('Version must be an integer');
+      }
+      const versionRow = await getVersion(sql, capabilityId, requestedVersion);
+      if (!versionRow) {
+        throw new NotFoundError(`Version ${requestedVersion} not found for capability '${capabilityId}'`);
+      }
+      schema = versionRow.input_schema;
+      invocationMethod = versionRow.invocation_method;
+      versionNumber = versionRow.version_number;
+    } else {
+      schema = capability.input_schema;
+      invocationMethod = capability.invocation_method;
+      versionNumber = capability.current_version;
+    }
+
+    // 3. Check Circuit Breaker (Requirement 10.2)
+    const breaker = new CapabilityCircuitBreaker(capabilityId);
+    if (!breaker.checkCallAllowed()) {
+      logger.warn('execution.circuit_breaker_open', 'Request blocked by circuit breaker', { capability_id: capabilityId });
+      return jsonResponse(503, buildErrorResponse(
+        'INTERNAL_ERROR',
+        'Circuit breaker is OPEN for this capability. Please try again later.',
+        { requestId }
+      ));
+    }
+
+    // 4. Validate input parameters against JSON schema (Requirement 8.2)
+    const ajv = new Ajv({ allErrors: true, strict: false });
+    const validate = ajv.compile(schema);
+    const valid = validate(inputParams);
+    if (!valid) {
+      const details = validate.errors?.map(e => ({
+        field: e.instancePath || '(root)',
+        message: e.message ?? 'Invalid parameter',
+      })) ?? [];
+      logger.warn('execution.validation_failed', 'Parameter validation failed', { details });
+      
+      // Log rejected invocation record (Requirement 15.4)
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        versionNumber,
+        status: 'rejected',
+        errorCode: 'VALIDATION_ERROR',
+      });
+
+      return jsonResponse(400, buildErrorResponse(
+        'VALIDATION_ERROR',
+        'Input parameters do not conform to schema',
+        { details, requestId }
+      ));
+    }
+
+    // 5. Forward request to the underlying API (Requirement 8.1)
+    const startTime = Date.now();
+    let response: Response;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30_000); // 30s timeout (Requirement 8.5)
+
+    // Construct path & query parameters
+    let urlPath = invocationMethod.path || '/';
+    const queryParams = new URLSearchParams();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+
+    // Forward incoming authorization & credentials
+    const incomingHeaders = event.headers;
+    for (const [key, val] of Object.entries(incomingHeaders)) {
+      const k = key.toLowerCase();
+      if (k === 'authorization' || k === 'x-api-key' || k.startsWith('x-api-') || k.startsWith('x-auth-')) {
+        if (val) headers[k] = val;
+      }
+    }
+
+    const paramsList = (invocationMethod.parameters as any[]) || [];
+    for (const p of paramsList) {
+      const value = inputParams[p.name];
+      if (p.in === 'path') {
+        urlPath = urlPath.replace(`{${p.name}}`, encodeURIComponent(String(value ?? '')));
+      } else if (p.in === 'query' && value !== undefined) {
+        queryParams.set(p.name, String(value));
+      } else if (p.in === 'header' && value !== undefined) {
+        headers[p.name] = String(value);
+      }
+    }
+
+    let requestBody: string | undefined = undefined;
+    if (invocationMethod.hasRequestBody) {
+      const bodyData = inputParams['_body'] !== undefined ? inputParams['_body'] : { ...inputParams };
+      // Remove mapped path/query/header parameters from the body data
+      if (typeof bodyData === 'object' && bodyData !== null) {
+        for (const p of paramsList) {
+          if (p.in !== 'body' && p.name in (bodyData as any)) {
+            delete (bodyData as any)[p.name];
+          }
+        }
+      }
+      requestBody = JSON.stringify(bodyData);
+    }
+
+    const queryStr = queryParams.toString();
+    const fullUrl = `${invocationMethod.baseUrl}${urlPath}${queryStr ? '?' + queryStr : ''}`;
+
+    try {
+      response = await fetch(fullUrl, {
+        method: invocationMethod.method,
+        headers,
+        body: requestBody,
+        signal: controller.signal,
+      });
+    } catch (fetchErr) {
+      const latencyMs = Date.now() - startTime;
+      const isTimeout = fetchErr instanceof Error && fetchErr.name === 'AbortError';
+      const status = isTimeout ? 'timeout' : 'failure';
+      const errorCode = isTimeout ? 'TIMEOUT' : 'BAD_GATEWAY';
+      const statusCode = isTimeout ? 504 : 502;
+      const errMsg = isTimeout
+        ? 'Underlying API timed out after 30 seconds'
+        : `Underlying API connection failed: ${(fetchErr as Error).message}`;
+
+      logger.error('execution.forward_failed', errMsg, { isTimeout });
+
+      // Update failure counter in registry (Requirement 8.7)
+      await incrementFailureCounter(sql, capabilityId);
+
+      // Record failure in circuit breaker
+      breaker.recordFailure();
+
+      // Write invocation tracking record (Requirement 15.4)
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        versionNumber,
+        status,
+        latencyMs,
+        errorCode,
+      });
+
+      try {
+        await publishApiLatencyMetric(`${method} ${path}`, latencyMs);
+        await publishInvocationSuccessMetric(false);
+      } catch (mErr) {
+        logger.warn('execution.metrics_failed', 'Failed to publish failure metrics', { error: (mErr as Error).message });
+      }
+
+      return jsonResponse(statusCode, buildErrorResponse(
+        isTimeout ? 'TIMEOUT' : 'INTERNAL_ERROR',
+        errMsg,
+        { requestId, retryEligible: isTimeout }
+      ));
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    const latencyMs = Date.now() - startTime;
+
+    // Handle unsuccessful API response (Requirement 8.4)
+    if (!response.ok) {
+      const responseText = await response.text();
+      logger.warn('execution.api_error_response', 'Underlying API returned error status', {
+        status: response.status,
+        body: responseText,
+      });
+
+      // Update failure counter in registry (Requirement 8.7)
+      await incrementFailureCounter(sql, capabilityId);
+
+      // Record failure in circuit breaker
+      breaker.recordFailure();
+
+      // Write invocation tracking record (Requirement 15.4)
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        versionNumber,
+        status: 'failure',
+        latencyMs,
+        errorCode: `API_ERROR_${response.status}`,
+      });
+
+      try {
+        await publishApiLatencyMetric(`${method} ${path}`, latencyMs);
+        await publishInvocationSuccessMetric(false);
+      } catch (mErr) {
+        logger.warn('execution.metrics_failed', 'Failed to publish failure metrics', { error: (mErr as Error).message });
+      }
+
+      const isRetryable = response.status === 429 || response.status === 503 || response.status === 504;
+
+      return jsonResponse(502, buildErrorResponse(
+        'INTERNAL_ERROR',
+        `Underlying API failed with status ${response.status}: ${responseText.substring(0, 500)}`,
+        { requestId, retryEligible: isRetryable }
+      ));
+    }
+
+    // Success path (Requirement 8.6)
+    let resultData: unknown;
+    const responseContentType = response.headers.get('content-type') ?? '';
+    if (responseContentType.includes('application/json')) {
+      resultData = await response.json();
+    } else {
+      resultData = await response.text();
+    }
+
+    // Update success counter in registry (Requirement 8.6)
+    await incrementSuccessCounter(sql, capabilityId);
+
+    // Record success in circuit breaker
+    breaker.recordSuccess();
+
+    // Write invocation tracking record (Requirement 15.4)
+    await insertInvocationRecord(sql, {
+      capabilityId,
+      callerId: authContext.identityId,
+      versionNumber,
+      status: 'success',
+      latencyMs,
+    });
+
+    try {
+      await publishApiLatencyMetric(`${method} ${path}`, latencyMs);
+      await publishInvocationSuccessMetric(true);
+    } catch (mErr) {
+      logger.warn('execution.metrics_failed', 'Failed to publish success metrics', { error: (mErr as Error).message });
+    }
+
+    // Publish capability.invoked lifecycle event (Requirement 15.1)
+    try {
+      await publishLifecycleEvent({
+        eventType: EventBridgeConstants.EVENT_CAPABILITY_INVOKED,
+        capabilityId,
+        actorId: authContext.identityId,
+        metadata: { version: versionNumber, latencyMs },
+      });
+    } catch (err) {
+      logger.warn('execution.lifecycle_event_failed', 'Failed to publish capability.invoked event', { error: (err as Error).message });
+    }
+
+    const limitHeaders = rateLimitResult ? {
+      'X-RateLimit-Limit': String(rateLimitResult.limit),
+      'X-RateLimit-Remaining': String(rateLimitResult.remaining),
+      'X-RateLimit-Reset': rateLimitResult.resetTime.toISOString(),
+    } : undefined;
+
+    return jsonResponse(200, {
+      result: resultData,
+      latency_ms: latencyMs,
+      capability_id: capabilityId,
+      version: versionNumber,
+    }, limitHeaders);
+  } catch (err) {
+    if (err instanceof CapabilityOsError) {
+      logger.warn('execution.error', err.message, { code: err.code, status: err.statusCode });
+      return jsonResponse(err.statusCode, err.toErrorResponse(requestId));
+    }
+
+    logger.error('execution.unhandled_error', (err as Error).message, {
+      error: (err as Error).stack,
+    });
+    return jsonResponse(500, buildErrorResponse(
+      'INTERNAL_ERROR',
+      'Internal server error during invocation',
+      { requestId }
+    ));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function parseJsonBody(body: string | null): Record<string, unknown> {
+  if (!body) {
+    throw new ValidationError('Request body is required');
+  }
+  try {
+    return JSON.parse(body) as Record<string, unknown>;
+  } catch {
+    throw new ValidationError('Request body must be valid JSON');
+  }
+}
+
+function jsonResponse(
+  statusCode: number,
+  body: unknown,
+  headers?: Record<string, string>,
+): APIGatewayProxyResult {
+  return {
+    statusCode,
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  };
+}
+
+interface InvocationInsertInput {
+  capabilityId: string;
+  callerId: string;
+  versionNumber: number;
+  status: 'success' | 'failure' | 'timeout' | 'rejected';
+  latencyMs?: number;
+  errorCode?: string;
+}
+
+/**
+ * Persist invocation tracking record in invocation_records table (Requirement 15.4)
+ */
+async function insertInvocationRecord(
+  sql: ReturnType<typeof getSql>,
+  input: InvocationInsertInput,
+): Promise<void> {
+  try {
+    await sql`
+      INSERT INTO invocation_records (
+        capability_id,
+        caller_id,
+        version_number,
+        status,
+        latency_ms,
+        error_code
+      ) VALUES (
+        ${input.capabilityId},
+        ${input.callerId},
+        ${input.versionNumber},
+        ${input.status},
+        ${input.latencyMs ?? null},
+        ${input.errorCode ?? null}
+      )
+    `;
+  } catch (err) {
+    console.error('Failed to write invocation record to database:', err);
+  }
+}
