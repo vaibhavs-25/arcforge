@@ -189,7 +189,8 @@ export async function parseOpenApiSpec(specContent: string): Promise<ParsedSpec>
   // Use @readme/openapi-parser to dereference $ref references (Requirement 4.5)
   try {
     const OpenAPIParser = await import('@readme/openapi-parser');
-    specObject = (await OpenAPIParser.default.dereference(structuredClone(specObject))) as Record<string, unknown>;
+    const parser = ((OpenAPIParser as any).default || OpenAPIParser) as any;
+    specObject = (await parser.dereference(structuredClone(specObject))) as Record<string, unknown>;
   } catch (err) {
     // If dereferencing fails, log warning and continue with raw spec
     console.warn('Failed to dereference $ref references:', (err as Error).message);

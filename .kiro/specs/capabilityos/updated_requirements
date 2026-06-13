@@ -1,0 +1,1010 @@
+I would structure this as two documents:
+
+1. **REQUIREMENTS.md** → What the product must do (functional + non-functional requirements)
+2. **DESIGN.md** → How you will build it (architecture, components, data flow, APIs, database)
+
+Below is a first engineering version for CapabilityOS.
+
+---
+
+# REQUIREMENTS.md
+
+```md
+# CapabilityOS Requirements Document
+
+## 1. Product Overview
+
+CapabilityOS is an agent infrastructure platform that enables software companies to expose their APIs and internal systems as AI-agent-compatible capabilities.
+
+The platform automatically converts existing APIs into MCP-compatible tools while providing:
+
+- Capability discovery
+- MCP generation
+- Permission management
+- Agent governance
+- Observability
+- Tool reliability monitoring
+
+The goal is to become the control plane between AI agents and enterprise software.
+
+---
+
+# 2. Problem Statement
+
+Current software systems are designed for human developers:
+
+API Documentation
+        |
+SDKs
+        |
+Manual Integration
+        |
+Application
+
+AI agents require:
+
+Capability Discovery
+Permission Control
+Execution Safety
+Observability
+Reliability
+
+CapabilityOS provides this missing layer.
+
+---
+
+# 3. Target Users
+
+## Primary Users
+
+### SaaS Companies
+
+Examples:
+- CRM providers
+- Payment platforms
+- Developer tools
+- Enterprise software companies
+
+Needs:
+- Make APIs accessible to agents
+- Generate MCP interfaces
+- Control agent actions
+
+
+### AI Agent Developers
+
+Needs:
+- Discover available tools
+- Connect external capabilities
+- Monitor failures
+
+
+### Enterprise AI Teams
+
+Needs:
+- Agent governance
+- Permissions
+- Audit trails
+
+
+---
+
+# 4. Functional Requirements
+
+
+# Module 1: API Ingestion
+
+## Goal
+
+Allow companies to connect existing APIs.
+
+Supported inputs:
+
+- OpenAPI specification
+- Swagger documentation
+- API endpoints
+- Postman collections
+
+
+## Requirements
+
+System should:
+
+- Parse API schemas
+- Extract endpoints
+- Identify parameters
+- Identify authentication methods
+- Understand API operations
+
+
+Example:
+
+Input:
+
+POST /refund
+
+Output:
+
+Capability:
+
+refund_payment
+
+Parameters:
+
+payment_id
+amount
+
+
+---
+
+# Module 2: Capability Extraction Engine
+
+
+## Goal
+
+Convert APIs into agent understandable capabilities.
+
+The system should generate:
+
+- Capability name
+- Description
+- Required inputs
+- Expected outputs
+- Risk classification
+- Permission requirements
+
+
+Example:
+
+
+API:
+
+DELETE /customer/{id}
+
+
+Generated capability:
+
+{
+"name":
+"delete_customer",
+
+"risk":
+"high",
+
+"requiresApproval":
+true
+}
+
+
+---
+
+# Module 3: MCP Generator
+
+
+## Goal
+
+Automatically create MCP servers.
+
+
+Input:
+
+Capability definitions
+
+
+Output:
+
+Running MCP server
+
+
+Requirements:
+
+- Generate MCP tools
+- Generate tool schemas
+- Generate descriptions
+- Handle authentication
+- Handle API calls
+
+
+Example:
+
+
+Agent calls:
+
+refund_payment()
+
+
+CapabilityOS executes:
+
+POST /refund
+
+
+---
+
+# Module 4: Capability Registry
+
+
+## Goal
+
+Central directory of available agent capabilities.
+
+
+Features:
+
+- Store capabilities
+- Search capabilities
+- Version capabilities
+- Manage ownership
+
+
+Example:
+
+
+Company:
+
+Stripe
+
+
+Capabilities:
+
+Payment:
+
+- create_payment
+- refund_payment
+
+
+Customer:
+
+- get_customer
+
+
+---
+
+# Module 5: Permission Engine
+
+
+## Goal
+
+Control what agents can do.
+
+
+Requirements:
+
+Support:
+
+- Role based access control
+- Attribute based access control
+- Approval workflows
+
+
+Example:
+
+
+Agent:
+
+Customer Support Agent
+
+
+Policy:
+
+
+Allowed:
+
+read_customer
+
+
+Approval Required:
+
+refund > $500
+
+
+Denied:
+
+delete_customer
+
+
+---
+
+# Module 6: Agent Gateway
+
+
+## Goal
+
+Provide execution layer between agents and APIs.
+
+
+Flow:
+
+
+Agent
+
+↓
+
+CapabilityOS Gateway
+
+↓
+
+Permission Check
+
+↓
+
+API Execution
+
+
+Responsibilities:
+
+- Authentication
+- Authorization
+- Policy evaluation
+- Request validation
+- Logging
+
+
+---
+
+# Module 7: Observability
+
+
+## Goal
+
+Track agent behavior.
+
+
+Capture:
+
+- Agent identity
+- Tool called
+- Parameters
+- Permission decision
+- Response
+- Latency
+- Errors
+
+
+Example:
+
+
+Agent:
+
+Finance Agent
+
+
+Action:
+
+refund_payment
+
+
+Status:
+
+Approved
+
+
+Result:
+
+Success
+
+
+---
+
+# Module 8: Testing
+
+
+## Goal
+
+Ensure generated capabilities work correctly.
+
+
+Features:
+
+- API validation
+- MCP testing
+- Schema validation
+- Regression tests
+
+
+---
+
+# Non Functional Requirements
+
+
+## Security
+
+Must support:
+
+- Encryption
+- Secure API keys
+- Access isolation
+- Audit logs
+
+
+---
+
+## Reliability
+
+System should:
+
+- Handle failures gracefully
+- Retry failed requests
+- Detect broken APIs
+
+
+---
+
+## Scalability
+
+Should support:
+
+- Thousands of APIs
+- Millions of agent requests
+- Multiple organizations
+
+
+---
+
+## Multi Tenancy
+
+Each customer should have:
+
+- Separate capabilities
+- Separate policies
+- Separate logs
+
+
+```
+
+---
+
+# DESIGN.md
+
+```md
+# CapabilityOS Technical Design
+
+
+# 1. High Level Architecture
+
+
+                 SaaS Company
+
+                      |
+                      |
+
+              API Ingestion Layer
+
+                      |
+
+                      |
+
+          Capability Understanding Engine
+
+                      |
+
+                      |
+
+              Capability Registry
+
+                      |
+
+        -----------------------------
+
+        |                           |
+
+ MCP Generation Service       Policy Engine
+
+        |                           |
+
+        -----------------------------
+
+                      |
+
+              Agent Gateway
+
+                      |
+
+                      |
+
+                 External APIs
+
+
+
+                      |
+
+              Observability Layer
+
+
+```
+
+---
+
+# 2. System Components
+
+# API Ingestion Service
+
+Responsibilities:
+
+* Import OpenAPI
+* Parse API definitions
+* Store API metadata
+
+Technology:
+
+Node.js / Python
+
+Libraries:
+
+* OpenAPI parser
+* JSON schema parser
+
+Database:
+
+API Collection
+
+```
+API {
+ id
+ organization_id
+ name
+ version
+ endpoints[]
+ authentication
+}
+```
+
+---
+
+# Capability Extraction Service
+
+Purpose:
+
+Convert APIs into capabilities.
+
+Pipeline:
+
+OpenAPI
+
+↓
+
+LLM Analysis
+
+↓
+
+Capability JSON
+
+↓
+
+Validation
+
+Example:
+
+```
+{
+ capability:
+ "create_invoice",
+
+ action:
+ "POST /invoice",
+
+ risk:
+ "medium"
+}
+```
+
+---
+
+# MCP Generation Service
+
+Responsibilities:
+
+Generate MCP server.
+
+Input:
+
+Capability JSON
+
+Output:
+
+MCP Server
+
+Architecture:
+
+Template Engine
+
+*
+
+Generated Tool Definitions
+
+*
+
+Runtime Adapter
+
+---
+
+# Capability Registry
+
+Database:
+
+```
+Capability {
+
+id
+
+organization
+
+name
+
+description
+
+risk
+
+version
+
+permissions
+
+}
+```
+
+Supports:
+
+* Search
+* Versioning
+* Discovery
+
+---
+
+# Policy Engine
+
+Responsible for authorization.
+
+Architecture:
+
+Agent Request
+
+↓
+
+Policy Evaluation
+
+↓
+
+Allow/Deny
+
+Example:
+
+Input:
+
+```
+{
+agent:
+"support-agent",
+
+action:
+"refund",
+
+amount:
+1000
+}
+```
+
+Output:
+
+```
+DENY
+```
+
+---
+
+# Agent Gateway
+
+This is the core runtime.
+
+Every tool call passes through:
+
+```
+Agent
+
+|
+
+MCP Tool
+
+|
+
+CapabilityOS Gateway
+
+|
+
+Policy Engine
+
+|
+
+External API
+
+```
+
+Responsibilities:
+
+* Execute tools
+* Apply policies
+* Log events
+
+---
+
+# Observability Service
+
+Stores:
+
+```
+AgentEvent {
+
+
+agent_id
+
+capability
+
+timestamp
+
+request
+
+response
+
+status
+
+latency
+
+}
+
+```
+
+Provides:
+
+Dashboard:
+
+* Agent activity
+* Failures
+* Blocked actions
+* Usage
+
+---
+
+# Database Design
+
+## Organizations
+
+```
+Organization
+
+id
+
+name
+
+plan
+```
+
+## Agents
+
+```
+Agent
+
+id
+
+organization_id
+
+name
+
+permissions
+```
+
+## Capabilities
+
+```
+Capability
+
+id
+
+name
+
+schema
+
+risk_level
+
+version
+```
+
+## Events
+
+```
+Event
+
+id
+
+agent
+
+capability
+
+action
+
+timestamp
+
+result
+```
+
+---
+
+# API Design
+
+## Create Capability
+
+POST /capabilities
+
+Request:
+
+```
+{
+api_spec:"url"
+}
+```
+
+Response:
+
+```
+{
+capability_id:
+"cap_123"
+}
+```
+
+---
+
+## Generate MCP
+
+POST /mcp/generate
+
+Response:
+
+```
+{
+server_url:
+"...",
+
+tools:
+[
+"refund_payment"
+]
+}
+```
+
+---
+
+## Execute Capability
+
+POST /execute
+
+Request:
+
+```
+{
+agent:
+"agent1",
+
+capability:
+"refund_payment",
+
+parameters:{}
+}
+```
+
+Response:
+
+```
+{
+status:
+"approved"
+}
+```
+
+---
+
+# MVP Scope
+
+## Version 1
+
+Build:
+
+✓ OpenAPI ingestion
+
+✓ Capability extraction
+
+✓ MCP generation
+
+✓ Simple permission layer
+
+✓ Execution gateway
+
+✓ Basic logs
+
+Do NOT build initially:
+
+* Enterprise SSO
+* Complex compliance
+* Advanced analytics
+
+---
+
+# Success Metrics
+
+Developer:
+
+Time to create MCP:
+
+Before:
+Days
+
+After:
+Minutes
+
+Agent:
+
+Tool success rate
+
+> 99%
+
+Security:
+
+100% actions logged
+
+```
+
+---
+
+## My recommended build order
+
+Based on Rishabh's feedback:
+
+### Sprint 1
+Build:
+
+```
+
+OpenAPI → Capability JSON → MCP Server
+
+```
+
+You need the "wow demo".
+
+---
+
+### Sprint 2
+Build:
+
+```
+
+MCP Server
+|
+|
+CapabilityOS Gateway
+|
+|
+Permission Check
+
+```
+
+This is where the company starts becoming defensible.
+
+---
+
+### Sprint 3
+Build:
+
+```
+
+Agent Dashboard
+
+```
+
+showing:
+
+- tools used
+- decisions
+- failures
+- approvals
+
+---
+
+This gives you a product that starts as **"MCP generation"** but evolves into **"the control plane for agent capabilities."**
+```

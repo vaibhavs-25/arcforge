@@ -1,6 +1,7 @@
 import { Stack, StackProps, CfnOutput, Duration } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
@@ -51,6 +52,15 @@ export class ComputeStack extends Stack {
   /** The execution-proxy Lambda function object */
   public readonly executionProxy: lambda.IFunction;
 
+  /** The permissions-handler Lambda function object (Module 5: Permission Engine) */
+  public readonly permissionsHandler: lambda.IFunction;
+
+  /** The observability-handler Lambda function object (Module 7: Observability) */
+  public readonly observabilityHandler: lambda.IFunction;
+
+  /** The testing-handler Lambda function object (Module 8: Testing) */
+  public readonly testingHandler: lambda.IFunction;
+
   constructor(scope: Construct, id: string, props: ComputeStackProps) {
     super(scope, id, props);
 
@@ -73,7 +83,6 @@ export class ComputeStack extends Stack {
     const sharedLambdaProps: Partial<lambda.FunctionProps> = {
       runtime: lambda.Runtime.NODEJS_22_X,
       timeout: Duration.seconds(300),
-      reservedConcurrentExecutions: 50,
       tracing: lambda.Tracing.ACTIVE, // X-Ray (Requirement 12.4)
       vpc,
       vpcSubnets: privateSubnets,
@@ -88,21 +97,29 @@ export class ComputeStack extends Stack {
       },
     };
 
-    // ── Helper: create a Lambda function ──────────────────────────────────────
+    // ── Helper: create a Lambda function using NodejsFunction ─────────────────
     const makeFn = (
       id: string,
       functionName: string,
       assetPath: string,
       handler: string,
-      overrides?: Partial<lambda.FunctionProps>,
-    ): lambda.Function =>
-      new lambda.Function(this, id, {
+      overrides?: any,
+    ): lambda.Function => {
+      const [fileName, exportName] = handler.split('.');
+      const entry = `${assetPath}/${fileName}.ts`;
+      return new NodejsFunction(this, id, {
         ...sharedLambdaProps,
         functionName,
-        code: lambda.Code.fromAsset(assetPath),
-        handler,
+        entry,
+        handler: exportName,
+        bundling: {
+          minify: false,
+          sourceMap: true,
+          externalModules: ['@aws-sdk/*'],
+        },
         ...overrides,
-      } as lambda.FunctionProps);
+      });
+    };
 
     // ── Helper: grant secretsmanager:GetSecretValue on the DB secret ───────────
     const grantDbSecret = (fn: lambda.Function): void => {
@@ -230,6 +247,35 @@ export class ComputeStack extends Stack {
     grantDbSecret(executionProxy);
     grantOpenSearch(executionProxy);
 
+    // ── 8. permissions-handler (Module 5: Permission Engine) ──────────────────
+    // Handles all /v1/policies routes
+    const permissionsHandler = makeFn(
+      'PermissionsHandlerFn',
+      'permissions-handler',
+      'src/permissions',
+      'handler.handler',
+    );
+    grantDbSecret(permissionsHandler);
+    grantEventBus(permissionsHandler);
+
+    // ── 9. observability-handler (Module 7: Observability) ──────────────────
+    const observabilityHandler = makeFn(
+      'ObservabilityHandlerFn',
+      'observability-handler',
+      'src/observability',
+      'handler.handler',
+    );
+    grantDbSecret(observabilityHandler);
+
+    // ── 10. testing-handler (Module 8: Testing) ─────────────────────────────
+    const testingHandler = makeFn(
+      'TestingHandlerFn',
+      'testing-handler',
+      'src/testing',
+      'handler.handler',
+    );
+    grantDbSecret(testingHandler);
+
     // =========================================================================
     // Step Functions — Generation Pipeline
     // Requirement 10.3: total pipeline timeout ≤ 600 s
@@ -330,6 +376,9 @@ export class ComputeStack extends Stack {
     this.generationStateMachineArn = stateMachine.stateMachineArn;
     this.registryHandler = registryHandler;
     this.executionProxy = executionProxy;
+    this.permissionsHandler = permissionsHandler;
+    this.observabilityHandler = observabilityHandler;
+    this.testingHandler = testingHandler;
 
     // =========================================================================
     // CloudFormation Outputs / Exports

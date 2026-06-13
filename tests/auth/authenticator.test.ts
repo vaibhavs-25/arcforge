@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import crypto from 'crypto';
 import { authenticateRequest, issueApiKey } from '../../src/auth/authenticator.js';
-import { AuthenticationError } from '../../src/common/errors.js';
 
 // ---------------------------------------------------------------------------
 // Minimal postgres.Sql mock
@@ -196,6 +195,6 @@ describe('authenticateRequest — Bearer scheme', () => {
     // This will flow into validateJwt which should throw MALFORMED_CREDENTIALS
     await expect(
       authenticateRequest('Bearer not.a.jwt', sql),
-    ).rejects.toBeInstanceOf(AuthenticationError);
+    ).rejects.toMatchObject({ code: 'MALFORMED_CREDENTIALS' });
   });
 });

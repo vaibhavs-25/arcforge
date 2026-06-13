@@ -12,7 +12,7 @@ const app = new App();
 // For local synth without credentials, these are left undefined (CDK will use
 // the account/region from the resolved CDK context or default to env-agnostic stacks).
 const env: Environment = {
-  account: process.env['CDK_DEFAULT_ACCOUNT'],
+  account: process.env['CDK_DEFAULT_ACCOUNT'] ?? '804501986819',
   region: process.env['CDK_DEFAULT_REGION'] ?? 'us-east-1',
 };
 
@@ -39,6 +39,10 @@ new ApiStack(app, 'CapabilityOS-Api', {
   env,
   registryHandler: computeStack.registryHandler,
   executionProxy: computeStack.executionProxy,
+  permissionsHandler: computeStack.permissionsHandler,
+  observabilityHandler: computeStack.observabilityHandler,
+  testingHandler: computeStack.testingHandler,
 });
+
 
 app.synth();

@@ -6,6 +6,7 @@
 import type { Context } from 'aws-lambda';
 import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { createLogger } from '../common/logger.js';
+import { RiskLevel } from '../common/constants.js';
 import type { ParsedSpec, EndpointDefinition, ParameterDefinition } from './parser.js';
 
 // ---------------------------------------------------------------------------
@@ -224,6 +225,10 @@ export interface ToolDefinition {
   hasRequestBody: boolean;
   inputSchema: Record<string, unknown>;
   security: Record<string, string[]>[];
+  /** Heuristic risk classification: 'low' | 'medium' | 'high' */
+  risk_level: string;
+  /** True when risk is high or policy requires human approval before execution */
+  requires_approval: boolean;
 }
 
 function formatToolDescription(endpoint: EndpointDefinition): string {
@@ -251,6 +256,49 @@ function formatToolDescription(endpoint: EndpointDefinition): string {
 }
 
 /**
+ * Classify the risk level of an endpoint using heuristic rules.
+ *
+ * Rules (in priority order):
+ *   1. DELETE → always high
+ *   2. POST/PATCH/PUT with financial keywords in path or params → medium
+ *   3. GET/HEAD/OPTIONS → low
+ *   4. All other POST/PATCH/PUT → medium
+ *   5. Default → low
+ */
+export function classifyRisk(
+  endpoint: EndpointDefinition,
+): { risk_level: string; requires_approval: boolean } {
+  const method = endpoint.method.toUpperCase();
+  const pathLower = endpoint.path.toLowerCase();
+  const paramNames = endpoint.parameters
+    .map((p) => p.name.toLowerCase())
+    .join(' ');
+  const combined = `${pathLower} ${paramNames}`;
+
+  const FINANCIAL_KEYWORDS = /\b(payment|refund|charge|invoice|billing|price|amount|credit|debit|transfer|withdraw|deposit|subscription|order|transaction)\b/;
+  const DESTRUCTIVE_KEYWORDS = /\b(delete|remove|destroy|purge|wipe|reset|terminate|cancel|revoke|disable|ban)\b/;
+
+  if (method === 'DELETE' || DESTRUCTIVE_KEYWORDS.test(combined)) {
+    return { risk_level: RiskLevel.HIGH, requires_approval: true };
+  }
+
+  if (['POST', 'PATCH', 'PUT'].includes(method) && FINANCIAL_KEYWORDS.test(combined)) {
+    return { risk_level: RiskLevel.MEDIUM, requires_approval: false };
+  }
+
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    return { risk_level: RiskLevel.LOW, requires_approval: false };
+  }
+
+  // POST/PATCH/PUT without financial keywords → medium
+  if (['POST', 'PATCH', 'PUT'].includes(method)) {
+    return { risk_level: RiskLevel.MEDIUM, requires_approval: false };
+  }
+
+  return { risk_level: RiskLevel.LOW, requires_approval: false };
+}
+
+/**
  * Generate a tool definition for a single endpoint.
  *
  * Requirement 5.1: tool name derived from operationId or path+method
@@ -263,6 +311,7 @@ export function generateToolDefinition(
     ?? generateToolName(endpoint.path, endpoint.method);
 
   const inputSchema = buildInputSchema(endpoint);
+  const { risk_level, requires_approval } = classifyRisk(endpoint);
 
   return {
     name,
@@ -273,6 +322,8 @@ export function generateToolDefinition(
     hasRequestBody: !!endpoint.requestBody,
     inputSchema,
     security: endpoint.security,
+    risk_level,
+    requires_approval,
   };
 }
 

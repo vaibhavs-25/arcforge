@@ -26,6 +26,8 @@ export interface CapabilityRow {
   metadata: Record<string, unknown>;
   successful_invocations: number;
   failed_invocations: number;
+  risk_level: string;
+  requires_approval: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -40,6 +42,10 @@ export interface CreateCapabilityInput {
   category?: string;
   metadata?: Record<string, unknown>;
   specId?: string;
+  /** Risk classification from the extraction engine: 'low' | 'medium' | 'high' */
+  riskLevel?: string;
+  /** Whether human approval is required before execution */
+  requiresApproval?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -84,7 +90,9 @@ export async function createCapability(
       spec_id,
       metadata,
       reliability_score,
-      maintenance_status
+      maintenance_status,
+      risk_level,
+      requires_approval
     ) VALUES (
       ${input.providerId},
       ${input.name},
@@ -96,7 +104,9 @@ export async function createCapability(
       ${input.specId ?? null},
       ${JSON.stringify(input.metadata ?? {})}::jsonb,
       ${CapabilityConstraints.INITIAL_RELIABILITY_SCORE},
-      ${CapabilityConstraints.INITIAL_MAINTENANCE_STATUS}
+      ${CapabilityConstraints.INITIAL_MAINTENANCE_STATUS},
+      ${input.riskLevel ?? 'low'},
+      ${input.requiresApproval ?? false}
     )
     RETURNING *
   `;
