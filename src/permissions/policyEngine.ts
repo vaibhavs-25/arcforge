@@ -170,13 +170,17 @@ export function matchesCapabilityPattern(pattern: string, capabilityName: string
  * Returns true if conditions array is empty (unconditional policy).
  */
 export function evaluateConditions(
-  conditions: PolicyCondition[],
+  conditions: PolicyCondition[] | string,
   parameters: Record<string, unknown>,
 ): boolean {
-  if (conditions.length === 0) return true;
+  const parsedConditions = typeof conditions === 'string'
+    ? JSON.parse(conditions) as PolicyCondition[]
+    : conditions;
+
+  if (!Array.isArray(parsedConditions) || parsedConditions.length === 0) return true;
 
   // Evaluate at most MAX_CONDITIONS_PER_POLICY conditions
-  const toEvaluate = conditions.slice(0, PermissionEngineConstants.MAX_CONDITIONS_PER_POLICY);
+  const toEvaluate = parsedConditions.slice(0, PermissionEngineConstants.MAX_CONDITIONS_PER_POLICY);
 
   return toEvaluate.every((condition) => evaluateSingleCondition(condition, parameters));
 }
@@ -197,22 +201,22 @@ function evaluateSingleCondition(
       return actualValue === conditionValue;
     case 'neq':
       return actualValue !== conditionValue;
-    case 'lt':
-      return typeof actualValue === 'number' && typeof conditionValue === 'number'
-        ? actualValue < conditionValue
-        : false;
-    case 'lte':
-      return typeof actualValue === 'number' && typeof conditionValue === 'number'
-        ? actualValue <= conditionValue
-        : false;
-    case 'gt':
-      return typeof actualValue === 'number' && typeof conditionValue === 'number'
-        ? actualValue > conditionValue
-        : false;
-    case 'gte':
-      return typeof actualValue === 'number' && typeof conditionValue === 'number'
-        ? actualValue >= conditionValue
-        : false;
+    case 'lt': {
+      const a = asNumber(actualValue), b = asNumber(conditionValue);
+      return a !== null && b !== null ? a < b : false;
+    }
+    case 'lte': {
+      const a = asNumber(actualValue), b = asNumber(conditionValue);
+      return a !== null && b !== null ? a <= b : false;
+    }
+    case 'gt': {
+      const a = asNumber(actualValue), b = asNumber(conditionValue);
+      return a !== null && b !== null ? a > b : false;
+    }
+    case 'gte': {
+      const a = asNumber(actualValue), b = asNumber(conditionValue);
+      return a !== null && b !== null ? a >= b : false;
+    }
     case 'in':
       return Array.isArray(conditionValue) && conditionValue.includes(actualValue);
     case 'not_in':
@@ -220,6 +224,29 @@ function evaluateSingleCondition(
     default:
       return false;
   }
+}
+
+/**
+ * Coerce a value to a finite number for ABAC ordering comparisons (lt/lte/gt/gte).
+ *
+ * Invocation parameters that arrive via query strings or path segments are
+ * strings ("600"), while policy thresholds are typically authored as numbers
+ * (500). Without coercion a guardrail like `amount > 500` would silently never
+ * match a string "600", so the deny/approval policy would fail to fire. This
+ * makes the comparison numeric on both sides.
+ *
+ * Returns null when the value cannot be interpreted as a finite number, in
+ * which case the comparison evaluates to false (condition does not match).
+ */
+function asNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }
 
 /**

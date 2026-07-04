@@ -17,6 +17,7 @@ import { buildErrorResponse, ValidationError, NotFoundError, CapabilityOsError, 
 import { publishApiRequestMetric, publishApiLatencyMetric, publishInvocationSuccessMetric, } from '../common/metrics.js';
 import { trackRequest } from '../common/rate_limiter.js';
 import { evaluatePolicy } from '../permissions/policyEngine.js';
+import { assertPublicUrl } from '../common/ssrf.js';
 // ---------------------------------------------------------------------------
 // Lambda handler
 // ---------------------------------------------------------------------------
@@ -96,13 +97,13 @@ export async function handler(event) {
             if (!versionRow) {
                 throw new NotFoundError(`Version ${requestedVersion} not found for capability '${capabilityId}'`);
             }
-            schema = versionRow.input_schema;
-            invocationMethod = versionRow.invocation_method;
+            schema = typeof versionRow.input_schema === 'string' ? JSON.parse(versionRow.input_schema) : versionRow.input_schema;
+            invocationMethod = typeof versionRow.invocation_method === 'string' ? JSON.parse(versionRow.invocation_method) : versionRow.invocation_method;
             versionNumber = versionRow.version_number;
         }
         else {
-            schema = capability.input_schema;
-            invocationMethod = capability.invocation_method;
+            schema = typeof capability.input_schema === 'string' ? JSON.parse(capability.input_schema) : capability.input_schema;
+            invocationMethod = typeof capability.invocation_method === 'string' ? JSON.parse(capability.invocation_method) : capability.invocation_method;
             versionNumber = capability.current_version;
         }
         // 3. Check Circuit Breaker (Requirement 10.2)
@@ -165,11 +166,24 @@ export async function handler(event) {
             }
         }
         catch (policyErr) {
-            // Non-fatal: log and continue with default allow if policy engine fails
-            logger.warn('execution.policy_engine_error', 'Policy engine error — defaulting to allow', {
-                error: policyErr.message,
-                capability_id: capabilityId,
-            });
+            // Fail closed: a guardrail that silently allows on error is worse than no
+            // guardrail. Deny by default when policy evaluation cannot complete.
+            // Set POLICY_FAIL_OPEN=true only for deliberately permissive environments.
+            const failOpen = process.env['POLICY_FAIL_OPEN'] === 'true';
+            logger.error('execution.policy_engine_error', `Policy engine error — ${failOpen ? 'failing open (allow)' : 'failing closed (deny)'}`, { error: policyErr.message, capability_id: capabilityId });
+            if (!failOpen) {
+                await insertInvocationRecord(sql, {
+                    capabilityId,
+                    callerId: authContext.identityId,
+                    agentId: agentIdentifier,
+                    versionNumber,
+                    status: 'rejected',
+                    errorCode: 'POLICY_DENIED',
+                    policyDecision: PolicyDecision.DENY,
+                    parameters: inputParams,
+                });
+                return jsonResponse(403, buildErrorResponse(ErrorCode.POLICY_DENIED, 'Policy evaluation failed; request denied by fail-closed policy.', { requestId, retryEligible: false }));
+            }
         }
         // 5. Validate input parameters against JSON schema (Requirement 8.2)
         const ajv = new Ajv({ allErrors: true, strict: false });
@@ -193,6 +207,9 @@ export async function handler(event) {
             });
             return jsonResponse(400, buildErrorResponse('VALIDATION_ERROR', 'Input parameters do not conform to schema', { details, requestId }));
         }
+        // 5b. SSRF egress guard: refuse to forward to internal / link-local /
+        //     loopback / metadata hosts supplied via the capability registry.
+        assertPublicUrl(invocationMethod.baseUrl);
         // 6. Forward request to the underlying API (Requirement 8.1)
         const startTime = Date.now();
         let response;
@@ -212,6 +229,11 @@ export async function handler(event) {
                 if (val)
                     headers[k] = val;
             }
+        }
+        // Map custom target authentication header to Authorization for downstream APIs
+        const targetAuth = event.headers['X-Auth-Target'] || event.headers['x-auth-target'];
+        if (targetAuth) {
+            headers['authorization'] = targetAuth;
         }
         const paramsList = invocationMethod.parameters || [];
         for (const p of paramsList) {
@@ -435,7 +457,7 @@ async function insertInvocationRecord(sql, input) {
         ${input.latencyMs ?? null},
         ${input.errorCode ?? null},
         ${input.policyDecision ?? null},
-        ${input.parameters ? JSON.stringify(input.parameters) + '::jsonb' : null}
+        ${input.parameters ? JSON.stringify(input.parameters) : null}::jsonb
       )
     `;
     }

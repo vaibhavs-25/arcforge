@@ -45,5 +45,5 @@ export declare function matchesCapabilityPattern(pattern: string, capabilityName
  * All conditions must pass (AND semantics).
  * Returns true if conditions array is empty (unconditional policy).
  */
-export declare function evaluateConditions(conditions: PolicyCondition[], parameters: Record<string, unknown>): boolean;
+export declare function evaluateConditions(conditions: PolicyCondition[] | string, parameters: Record<string, unknown>): boolean;
 //# sourceMappingURL=policyEngine.d.ts.map

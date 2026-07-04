@@ -28,6 +28,7 @@ import {
 } from '../common/metrics.js';
 import { trackRequest } from '../common/rate_limiter.js';
 import { evaluatePolicy } from '../permissions/policyEngine.js';
+import { assertPublicUrl } from '../common/ssrf.js';
 
 // ---------------------------------------------------------------------------
 // Lambda handler
@@ -132,12 +133,12 @@ export async function handler(
       if (!versionRow) {
         throw new NotFoundError(`Version ${requestedVersion} not found for capability '${capabilityId}'`);
       }
-      schema = versionRow.input_schema;
-      invocationMethod = versionRow.invocation_method;
+      schema = typeof versionRow.input_schema === 'string' ? JSON.parse(versionRow.input_schema) : versionRow.input_schema;
+      invocationMethod = typeof versionRow.invocation_method === 'string' ? JSON.parse(versionRow.invocation_method) : versionRow.invocation_method;
       versionNumber = versionRow.version_number;
     } else {
-      schema = capability.input_schema;
-      invocationMethod = capability.invocation_method;
+      schema = typeof capability.input_schema === 'string' ? JSON.parse(capability.input_schema) : capability.input_schema;
+      invocationMethod = typeof capability.invocation_method === 'string' ? JSON.parse(capability.invocation_method) : capability.invocation_method;
       versionNumber = capability.current_version;
     }
 
@@ -214,11 +215,33 @@ export async function handler(
         });
       }
     } catch (policyErr) {
-      // Non-fatal: log and continue with default allow if policy engine fails
-      logger.warn('execution.policy_engine_error', 'Policy engine error — defaulting to allow', {
-        error: (policyErr as Error).message,
-        capability_id: capabilityId,
-      });
+      // Fail closed: a guardrail that silently allows on error is worse than no
+      // guardrail. Deny by default when policy evaluation cannot complete.
+      // Set POLICY_FAIL_OPEN=true only for deliberately permissive environments.
+      const failOpen = process.env['POLICY_FAIL_OPEN'] === 'true';
+      logger.error(
+        'execution.policy_engine_error',
+        `Policy engine error — ${failOpen ? 'failing open (allow)' : 'failing closed (deny)'}`,
+        { error: (policyErr as Error).message, capability_id: capabilityId },
+      );
+
+      if (!failOpen) {
+        await insertInvocationRecord(sql, {
+          capabilityId,
+          callerId: authContext.identityId,
+          agentId: agentIdentifier,
+          versionNumber,
+          status: 'rejected',
+          errorCode: 'POLICY_DENIED',
+          policyDecision: PolicyDecision.DENY,
+          parameters: inputParams,
+        });
+        return jsonResponse(403, buildErrorResponse(
+          ErrorCode.POLICY_DENIED,
+          'Policy evaluation failed; request denied by fail-closed policy.',
+          { requestId, retryEligible: false },
+        ));
+      }
     }
 
     // 5. Validate input parameters against JSON schema (Requirement 8.2)
@@ -250,6 +273,10 @@ export async function handler(
       ));
     }
 
+    // 5b. SSRF egress guard: refuse to forward to internal / link-local /
+    //     loopback / metadata hosts supplied via the capability registry.
+    assertPublicUrl(invocationMethod.baseUrl);
+
     // 6. Forward request to the underlying API (Requirement 8.1)
     const startTime = Date.now();
     let response: Response;
@@ -270,6 +297,12 @@ export async function handler(
       if (k === 'authorization' || k === 'x-api-key' || k.startsWith('x-api-') || k.startsWith('x-auth-')) {
         if (val) headers[k] = val as string;
       }
+    }
+
+    // Map custom target authentication header to Authorization for downstream APIs
+    const targetAuth = event.headers['X-Auth-Target'] || event.headers['x-auth-target'];
+    if (targetAuth) {
+      headers['authorization'] = targetAuth as string;
     }
 
     const paramsList = (invocationMethod.parameters as any[]) || [];
@@ -544,7 +577,7 @@ async function insertInvocationRecord(
         ${input.latencyMs ?? null},
         ${input.errorCode ?? null},
         ${input.policyDecision ?? null},
-        ${input.parameters ? JSON.stringify(input.parameters) + '::jsonb' : null}
+        ${input.parameters ? JSON.stringify(input.parameters) : null}::jsonb
       )
     `;
   } catch (err) {
