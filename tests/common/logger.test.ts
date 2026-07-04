@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createLogger, Logger } from '../../src/common/logger.js';
+import { createLogger } from '../../src/common/logger.js';
 
 describe('Logger', () => {
   let output: string[] = [];
-  let writeSpy: ReturnType<typeof vi.spyOn>;
+  let writeSpy: any;
 
   beforeEach(() => {
     output = [];

@@ -10,6 +10,12 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 export interface ApiStackProps extends StackProps {
   registryHandler?: lambda.IFunction;
   executionProxy?: lambda.IFunction;
+  /** Permission Engine Lambda — handles /v1/policies routes */
+  permissionsHandler?: lambda.IFunction;
+  /** Observability Dashboard Lambda — handles /v1/dashboard/* routes */
+  observabilityHandler?: lambda.IFunction;
+  /** Testing Service Lambda — handles /v1/test/* routes */
+  testingHandler?: lambda.IFunction;
 }
 
 /**
@@ -124,6 +130,8 @@ export class ApiStack extends Stack {
             'method.response.header.Access-Control-Allow-Origin': true,
           },
         },
+        { statusCode: '201' },
+        { statusCode: '202' },
         { statusCode: '400' },
         { statusCode: '401' },
         { statusCode: '403' },
@@ -256,6 +264,124 @@ export class ApiStack extends Stack {
       'GET',
       getIntegration(props?.registryHandler),
       securedMethodOptions('GET'),
+    );
+
+    // ------ Permission Engine API: /v1/policies ------
+    const policies = v1.addResource('policies');
+
+    // POST /v1/policies — Create policy
+    policies.addMethod('POST', getIntegration(props?.permissionsHandler), securedMethodOptions('POST'));
+
+    // GET /v1/policies — List policies
+    policies.addMethod(
+      'GET',
+      getIntegration(props?.permissionsHandler),
+      securedMethodOptions('GET', {
+        'method.request.querystring.agentId': false,
+        'method.request.querystring.page': false,
+        'method.request.querystring.pageSize': false,
+      }),
+    );
+
+    // /v1/policies/{id}
+    const policyById = policies.addResource('{id}');
+
+    // GET /v1/policies/{id} — Get single policy
+    policyById.addMethod(
+      'GET',
+      getIntegration(props?.permissionsHandler),
+      securedMethodOptions('GET', { 'method.request.path.id': true }),
+    );
+
+    // PATCH /v1/policies/{id} — Update policy
+    policyById.addMethod(
+      'PATCH',
+      getIntegration(props?.permissionsHandler),
+      securedMethodOptions('PATCH', { 'method.request.path.id': true }),
+    );
+
+    // DELETE /v1/policies/{id} — Delete policy
+    policyById.addMethod(
+      'DELETE',
+      getIntegration(props?.permissionsHandler),
+      securedMethodOptions('DELETE', { 'method.request.path.id': true }),
+    );
+
+    // ------ Observability Dashboard API: /v1/dashboard ------
+    const dashboard = v1.addResource('dashboard');
+    const dashboardAgents = dashboard.addResource('agents');
+    const dashboardAgentsById = dashboardAgents.addResource('{agentId}');
+    const dashboardCapabilities = dashboard.addResource('capabilities');
+    const dashboardCapabilitiesById = dashboardCapabilities.addResource('{id}');
+    const dashboardCapabilitiesUsage = dashboardCapabilitiesById.addResource('usage');
+    const dashboardBlocked = dashboard.addResource('blocked');
+
+    // GET /v1/dashboard/agents — list active agents + tool call summary
+    dashboardAgents.addMethod('GET', getIntegration(props?.observabilityHandler), securedMethodOptions('GET'));
+
+    // GET /v1/dashboard/agents/{agentId} — agent timeline (tools used, decisions, failures)
+    dashboardAgentsById.addMethod(
+      'GET',
+      getIntegration(props?.observabilityHandler),
+      securedMethodOptions('GET', {
+        'method.request.path.agentId': true,
+        'method.request.querystring.page': false,
+        'method.request.querystring.pageSize': false,
+      }),
+    );
+
+    // GET /v1/dashboard/capabilities/{id}/usage — usage + reliability for a capability
+    dashboardCapabilitiesUsage.addMethod(
+      'GET',
+      getIntegration(props?.observabilityHandler),
+      securedMethodOptions('GET', {
+        'method.request.path.id': true,
+      }),
+    );
+
+    // GET /v1/dashboard/blocked — list of blocked/denied tool calls
+    dashboardBlocked.addMethod(
+      'GET',
+      getIntegration(props?.observabilityHandler),
+      securedMethodOptions('GET', {
+        'method.request.querystring.page': false,
+        'method.request.querystring.pageSize': false,
+      }),
+    );
+
+    // ------ Testing API: /v1/test ------
+    const test = v1.addResource('test');
+    const testCapability = test.addResource('capability');
+    const testCapabilityById = testCapability.addResource('{id}');
+    const testCapabilityByIdReport = testCapabilityById.addResource('report');
+    const testMcp = test.addResource('mcp');
+    const testMcpById = testMcp.addResource('{id}');
+
+    // POST /v1/test/capability/{id} — run a test invocation with sample input and validate response against output schema
+    testCapabilityById.addMethod(
+      'POST',
+      getIntegration(props?.testingHandler),
+      securedMethodOptions('POST', {
+        'method.request.path.id': true,
+      }),
+    );
+
+    // POST /v1/test/mcp/{id} — validate MCP server schema compliance for a capability
+    testMcpById.addMethod(
+      'POST',
+      getIntegration(props?.testingHandler),
+      securedMethodOptions('POST', {
+        'method.request.path.id': true,
+      }),
+    );
+
+    // GET /v1/test/capability/{id}/report — get last test run report
+    testCapabilityByIdReport.addMethod(
+      'GET',
+      getIntegration(props?.testingHandler),
+      securedMethodOptions('GET', {
+        'method.request.path.id': true,
+      }),
     );
 
     // GET /v1/health — Health check (NO API key required per spec)

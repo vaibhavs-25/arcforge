@@ -7,13 +7,13 @@ import type { Context } from 'aws-lambda';
 import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSql } from '../common/db.js';
 import { createLogger } from '../common/logger.js';
-import { ValidationError, ErrorCode } from '../common/errors.js';
+import { ValidationError } from '../common/errors.js';
 import { getSearchClient } from '../registry/searchClient.js';
 import { publishLifecycleEvent } from '../common/events.js';
 import { EventBridgeConstants } from '../common/constants.js';
-import { createCapability, updateCapability } from '../registry/repository.js';
+import { createCapability } from '../registry/repository.js';
 import { createVersion, getLatestActiveVersion } from '../registry/versionRepository.js';
-import type { ParsedSpec, EndpointDefinition } from './parser.js';
+import type { ParsedSpec } from './parser.js';
 import { generateToolDefinition, ToolDefinition } from './mcpGenerator.js';
 import { z } from 'zod';
 import { publishGenerationSuccessMetric } from '../common/metrics.js';
@@ -217,7 +217,7 @@ export async function handler(
         capabilityId = existingRow.id;
 
         // Fetch latest version of this capability
-        const latestVersion = await getLatestActiveVersion(tx, capabilityId);
+        const latestVersion = await getLatestActiveVersion(tx as any, capabilityId);
         let isModified = true;
 
         if (latestVersion) {
@@ -228,13 +228,20 @@ export async function handler(
 
         if (isModified) {
           // Requirement 7.3: generate new versions only for modified endpoints
-          const newVersion = await createVersion(tx, {
+          const newVersion = await createVersion(tx as any, {
             capabilityId,
             inputSchema: tool.inputSchema,
             outputSchema,
             invocationMethod,
             changelog: `Automated generation update for ${tool.name}`,
           });
+
+          // Update risk level and requires approval if they changed in the spec
+          await tx`
+            UPDATE capabilities
+            SET risk_level = ${tool.risk_level}, requires_approval = ${tool.requires_approval}
+            WHERE id = ${capabilityId}
+          `;
 
           logger.info('publish.new_version', `Published new version ${newVersion.version_number} for existing capability`, {
             capability_id: capabilityId,
@@ -255,7 +262,7 @@ export async function handler(
         }
       } else {
         // Create new capability
-        const capability = await createCapability(tx, {
+        const capability = await createCapability(tx as any, {
           providerId: event.providerId,
           name: tool.name,
           description: tool.description,
@@ -264,12 +271,14 @@ export async function handler(
           invocationMethod,
           specId: event.specId,
           category: parsedSpec.title, // single provider namespace association
+          riskLevel: tool.risk_level,
+          requiresApproval: tool.requires_approval,
         });
 
         capabilityId = capability.id;
 
         // Create version 1
-        await createVersion(tx, {
+        await createVersion(tx as any, {
           capabilityId,
           inputSchema: tool.inputSchema,
           outputSchema,

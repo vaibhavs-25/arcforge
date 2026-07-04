@@ -7,6 +7,7 @@ import type { Context } from 'aws-lambda';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { createLogger } from '../common/logger.js';
 import { GenerationConstraints } from '../common/constants.js';
+import { isSwagger2Spec, SwaggerAdapter } from './plugins/swaggerAdapter.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -26,6 +27,8 @@ export interface ValidateOutput {
   fileSizeBytes: number;
   providerId: string;
   specTitle: string;
+  /** 'openapi3' for OpenAPI 3.x specs, 'swagger2' for Swagger 2.x specs */
+  specVersion: 'openapi3' | 'swagger2';
 }
 
 export interface ValidationResult {
@@ -71,8 +74,24 @@ export async function handler(
 
   const specString = specBuffer.toString('utf-8');
 
-  // Validate as OpenAPI 3.x spec (Requirement 4.1)
-  const validationResult = await validateOpenApiSpec(specString, event.contentType);
+  // Detect spec version: Swagger 2.x or OpenAPI 3.x
+  const isSwagger2 = isSwagger2Spec(specString);
+  let validationResult: ValidationResult;
+
+  if (isSwagger2) {
+    // Validate using Swagger 2.x adapter
+    logger.info('validation.swagger2_detected', 'Detected Swagger 2.x spec, using SwaggerAdapter');
+    const adapter = new SwaggerAdapter();
+    const result = await adapter.validateInput(specString, event.contentType);
+    // Map string[] errors to ValidationResult shape
+    validationResult = {
+      valid: result.valid,
+      errors: result.errors.map((msg) => ({ message: msg })),
+    };
+  } else {
+    // Validate as OpenAPI 3.x spec (Requirement 4.1)
+    validationResult = await validateOpenApiSpec(specString, event.contentType);
+  }
 
   if (!validationResult.valid) {
     // Requirement 4.2: return error report with line numbers
@@ -82,7 +101,7 @@ export async function handler(
     });
     throw new Error(
       `Spec validation failed with ${validationResult.errors.length} error(s): ` +
-      validationResult.errors.map(e => `Line ${e.line ?? '?'}: ${e.message}`).join('; '),
+      validationResult.errors.map(e => `Line ${'line' in e ? (e as any).line ?? '?' : '?'}: ${e.message}`).join('; '),
     );
   }
 
@@ -103,6 +122,7 @@ export async function handler(
     spec_id: specId,
     s3_key: s3Key,
     file_size_bytes: fileSizeBytes,
+    spec_version: isSwagger2 ? 'swagger2' : 'openapi3',
   });
 
   return {
@@ -112,6 +132,7 @@ export async function handler(
     fileSizeBytes,
     providerId: event.providerId,
     specTitle: event.specTitle,
+    specVersion: isSwagger2 ? 'swagger2' : 'openapi3',
   };
 }
 
@@ -150,13 +171,18 @@ export async function validateOpenApiSpec(
     // Check for required OpenAPI fields
     const errors: Array<{ line?: number; message: string }> = [];
 
-    if (!specObject['openapi'] && !specObject['swagger']) {
-      errors.push({ message: 'Missing required field: openapi (or swagger for 2.x specs)' });
+    // Accept both Swagger 2.x and OpenAPI 3.x at this layer
+    // (Swagger 2.x is handled by SwaggerAdapter separately)
+    const hasOpenapiKey = !!specObject['openapi'];
+    const hasSwaggerKey = !!specObject['swagger'];
+
+    if (!hasOpenapiKey && !hasSwaggerKey) {
+      errors.push({ message: 'Missing required field: openapi or swagger' });
     }
 
     const openapiVersion = String(specObject['openapi'] ?? '');
-    if (openapiVersion && !openapiVersion.startsWith('3.')) {
-      errors.push({ message: `Only OpenAPI 3.x is supported, found: ${openapiVersion}` });
+    if (hasOpenapiKey && !openapiVersion.startsWith('3.')) {
+      errors.push({ message: `Only OpenAPI 3.x is supported via this path, found: ${openapiVersion}` });
     }
 
     if (!specObject['info']) {
@@ -170,7 +196,8 @@ export async function validateOpenApiSpec(
     // Validate using @readme/openapi-parser for full validation
     try {
       const OpenAPIParser = await import('@readme/openapi-parser');
-      await OpenAPIParser.default.validate(structuredClone(specObject));
+      const parser = ((OpenAPIParser as any).default || OpenAPIParser) as any;
+      await parser.validate(structuredClone(specObject));
     } catch (parseErr) {
       const errMsg = parseErr instanceof Error ? parseErr.message : String(parseErr);
       errors.push({ message: `OpenAPI schema validation: ${errMsg}` });

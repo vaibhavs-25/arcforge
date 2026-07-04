@@ -25,7 +25,7 @@ import { getSql } from '../common/db.js';
 import { capabilityNameSchema, capabilityDescriptionSchema } from '../common/validators.js';
 import { sanitizeObject } from '../common/sanitizer.js';
 import { validateRequestBody, validateJsonSchema } from '../common/schemaValidator.js';
-import { authenticateRequest } from '../auth/authenticator.js';
+import { authenticateRequest, type AuthContext } from '../auth/authenticator.js';
 import { authorizeAction, Action } from '../auth/authorizer.js';
 import {
   createCapability,
@@ -47,7 +47,6 @@ import { publishLifecycleEvent } from '../common/events.js';
 import {
   publishApiRequestMetric,
   publishApiLatencyMetric,
-  publishCapabilityCountMetric,
 } from '../common/metrics.js';
 import { trackRequest, getRateLimitStatus } from '../common/rate_limiter.js';
 
@@ -215,7 +214,7 @@ export async function handler(
 
 async function handleRegister(
   event: APIGatewayProxyEvent,
-  authContext: { identityId: string; identityType: string; permissions: string[] },
+  authContext: AuthContext,
   sql: ReturnType<typeof getSql>,
   logger: ReturnType<typeof createLogger>,
 ): Promise<APIGatewayProxyResult> {
@@ -456,7 +455,7 @@ async function handleGetCapability(
 
 async function handleDeactivate(
   event: APIGatewayProxyEvent,
-  authContext: { identityId: string; identityType: string; permissions: string[] },
+  authContext: AuthContext,
   sql: ReturnType<typeof getSql>,
   logger: ReturnType<typeof createLogger>,
 ): Promise<APIGatewayProxyResult> {
@@ -546,7 +545,7 @@ async function handleListVersions(
 
 async function handlePublishVersion(
   event: APIGatewayProxyEvent,
-  authContext: { identityId: string; identityType: string; permissions: string[] },
+  authContext: AuthContext,
   sql: ReturnType<typeof getSql>,
   logger: ReturnType<typeof createLogger>,
 ): Promise<APIGatewayProxyResult> {
@@ -616,7 +615,7 @@ async function handlePublishVersion(
 
 async function handleUpdateVersionStatus(
   event: APIGatewayProxyEvent,
-  authContext: { identityId: string; identityType: string; permissions: string[] },
+  authContext: AuthContext,
   sql: ReturnType<typeof getSql>,
   logger: ReturnType<typeof createLogger>,
 ): Promise<APIGatewayProxyResult> {

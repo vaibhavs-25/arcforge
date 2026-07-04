@@ -119,3 +119,43 @@ export const ApiVersion = z
     PATH_PREFIX: z.string().default('/v1'),
   })
   .parse({});
+
+// ---- Risk levels (Capability Extraction Engine) ----------------------------
+
+export const RiskLevel = z
+  .object({
+    LOW: z.string().default('low'),
+    MEDIUM: z.string().default('medium'),
+    HIGH: z.string().default('high'),
+  })
+  .parse({});
+
+// ---- Permission Engine -----------------------------------------------------
+
+export const PolicyEffect = z
+  .object({
+    ALLOW: z.string().default('allow'),
+    DENY: z.string().default('deny'),
+  })
+  .parse({});
+
+export const PolicyDecision = z
+  .object({
+    ALLOW: z.string().default('allow'),
+    DENY: z.string().default('deny'),
+    APPROVAL_REQUIRED: z.string().default('approval_required'),
+    NO_POLICY: z.string().default('no_policy'),
+  })
+  .parse({});
+
+export const PermissionEngineConstants = z
+  .object({
+    // Maximum number of policy conditions evaluated per request
+    MAX_CONDITIONS_PER_POLICY: z.number().int().positive().default(20),
+    // Maximum policies evaluated per invocation (perf guard)
+    MAX_POLICIES_EVALUATED: z.number().int().positive().default(100),
+  })
+  .parse({});
+
+
+

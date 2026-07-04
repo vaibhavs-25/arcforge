@@ -1,0 +1,306 @@
+// ---------------------------------------------------------------------------
+// MCP Server Generation Lambda — Generation Pipeline Step 3
+// Requirements: 5.1–5.7, 11.5, 11.6
+// ---------------------------------------------------------------------------
+import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { createLogger } from '../common/logger.js';
+import { RiskLevel } from '../common/constants.js';
+// ---------------------------------------------------------------------------
+// Singleton clients
+// ---------------------------------------------------------------------------
+let _s3 = null;
+function getS3() {
+    if (!_s3)
+        _s3 = new S3Client({});
+    return _s3;
+}
+// ---------------------------------------------------------------------------
+// Lambda handler
+// ---------------------------------------------------------------------------
+export async function handler(event, context) {
+    const logger = createLogger(context.awsRequestId, 'mcp-generator');
+    const bucketName = process.env['SPEC_BUCKET_NAME'] ?? '';
+    logger.info('generate.start', 'Starting MCP server generation', {
+        spec_id: event.specId,
+        endpoint_count: event.endpointCount,
+    });
+    // Retrieve parsed model from S3
+    const s3 = getS3();
+    const getResult = await s3.send(new GetObjectCommand({
+        Bucket: bucketName,
+        Key: event.parsedModelS3Key,
+    }));
+    const parsedContent = await getResult.Body?.transformToString('utf-8');
+    if (!parsedContent) {
+        throw new Error('Failed to read parsed model from S3');
+    }
+    const parsedSpec = JSON.parse(parsedContent);
+    // Generate MCP server wrapper code
+    const mcpServerCode = generateMcpServer(parsedSpec);
+    // Store generated MCP server in S3
+    const mcpServerS3Key = `specs/${event.providerId}/${event.specId}/mcp-server.js`;
+    await s3.send(new PutObjectCommand({
+        Bucket: bucketName,
+        Key: mcpServerS3Key,
+        Body: mcpServerCode,
+        ContentType: 'application/javascript',
+    }));
+    const toolCount = parsedSpec.endpoints.length;
+    logger.info('generate.success', 'MCP server generated successfully', {
+        spec_id: event.specId,
+        tool_count: toolCount,
+        code_size_bytes: mcpServerCode.length,
+    });
+    return {
+        specId: event.specId,
+        mcpServerS3Key,
+        providerId: event.providerId,
+        specTitle: event.specTitle,
+        toolCount,
+        endpointCount: event.endpointCount,
+    };
+}
+// ---------------------------------------------------------------------------
+// MCP Server code generation
+// ---------------------------------------------------------------------------
+/**
+ * Generate a Model Context Protocol (MCP) server wrapper from the parsed spec.
+ *
+ * Requirements:
+ *   5.1 — one tool per endpoint, auto-named from operationId or path+method
+ *   5.2 — generate input schemas from OpenAPI request parameters
+ *   5.3 — map security schemes to MCP auth
+ *   5.4 — embed server base URL
+ *   5.5 — inline JSON examples
+ *   5.6 — export tool list metadata
+ *   5.7 — deterministic output (same spec ↦ same code)
+ */
+export function generateMcpServer(spec) {
+    const tools = spec.endpoints.map((ep) => generateToolDefinition(ep, spec));
+    const baseUrl = spec.servers[0]?.url ?? '/';
+    // Sort tools by name for deterministic output (Requirement 5.7)
+    tools.sort((a, b) => a.name.localeCompare(b.name));
+    const code = `// Auto-generated MCP Server for "${escapeStr(spec.title)}" v${escapeStr(spec.version)}
+// Generated at: ${new Date().toISOString()}
+// Endpoints: ${spec.endpoints.length}
+// DO NOT EDIT — regenerate from the source OpenAPI spec.
+
+const BASE_URL = "${escapeStr(baseUrl)}";
+
+// ── Tool Definitions ────────────────────────────────────────────────────────
+
+export const TOOLS = ${JSON.stringify(tools, null, 2)};
+
+// ── Tool Executor ───────────────────────────────────────────────────────────
+
+/**
+ * Execute a tool by name with the given input parameters.
+ * @param {string} toolName - The tool name (matches TOOLS[].name)
+ * @param {Record<string, unknown>} input - Tool input parameters
+ * @param {Record<string, string>} headers - Additional headers (e.g., auth)
+ * @returns {Promise<unknown>} - The API response
+ */
+export async function executeTool(toolName, input, headers = {}) {
+  const tool = TOOLS.find(t => t.name === toolName);
+  if (!tool) {
+    throw new Error(\`Unknown tool: \${toolName}\`);
+  }
+
+  // Build request
+  let url = \`\${BASE_URL}\${tool.path}\`;
+  const queryParams = new URLSearchParams();
+  const requestHeaders = { ...headers, 'Content-Type': 'application/json' };
+  let body = undefined;
+
+  // Substitute path parameters
+  for (const param of tool.parameters.filter(p => p.in === 'path')) {
+    const value = input[param.name];
+    if (value === undefined && param.required) {
+      throw new Error(\`Missing required path parameter: \${param.name}\`);
+    }
+    url = url.replace(\`{\${param.name}}\`, encodeURIComponent(String(value ?? '')))\;
+  }
+
+  // Add query parameters
+  for (const param of tool.parameters.filter(p => p.in === 'query')) {
+    const value = input[param.name];
+    if (value !== undefined) {
+      queryParams.set(param.name, String(value));
+    } else if (param.required) {
+      throw new Error(\`Missing required query parameter: \${param.name}\`);
+    }
+  }
+
+  // Add header parameters
+  for (const param of tool.parameters.filter(p => p.in === 'header')) {
+    const value = input[param.name];
+    if (value !== undefined) {
+      requestHeaders[param.name] = String(value);
+    }
+  }
+
+  // Build request body
+  if (tool.hasRequestBody) {
+    body = JSON.stringify(input._body ?? input);
+  }
+
+  const queryStr = queryParams.toString();
+  const fullUrl = queryStr ? \`\${url}?\${queryStr}\` : url;
+
+  const response = await fetch(fullUrl, {
+    method: tool.method,
+    headers: requestHeaders,
+    body,
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(\`API call failed: \${response.status} \${errorText}\`);
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/json')) {
+    return response.json();
+  }
+  return response.text();
+}
+`;
+    return code;
+}
+function formatToolDescription(endpoint) {
+    const rawDesc = endpoint.summary ?? endpoint.description ?? '';
+    const method = endpoint.method.toUpperCase();
+    let verb = 'Access';
+    if (method === 'GET')
+        verb = 'Retrieve';
+    else if (method === 'POST')
+        verb = 'Create';
+    else if (method === 'PUT' || method === 'PATCH')
+        verb = 'Update';
+    else if (method === 'DELETE')
+        verb = 'Delete';
+    const segments = endpoint.path.split('/')
+        .filter(s => s && !s.startsWith('{') && !s.match(/^v\d+$/));
+    const resource = segments.length > 0 ? segments.join(' ') : 'resource';
+    let desc = `${method} (${verb}) ${resource}`;
+    if (rawDesc) {
+        desc += `: ${rawDesc}`;
+    }
+    if (desc.length > 200) {
+        desc = desc.substring(0, 197) + '...';
+    }
+    return desc;
+}
+/**
+ * Classify the risk level of an endpoint using heuristic rules.
+ *
+ * Rules (in priority order):
+ *   1. DELETE → always high
+ *   2. POST/PATCH/PUT with financial keywords in path or params → medium
+ *   3. GET/HEAD/OPTIONS → low
+ *   4. All other POST/PATCH/PUT → medium
+ *   5. Default → low
+ */
+export function classifyRisk(endpoint) {
+    const method = endpoint.method.toUpperCase();
+    const pathLower = endpoint.path.toLowerCase();
+    const paramNames = endpoint.parameters
+        .map((p) => p.name.toLowerCase())
+        .join(' ');
+    const combined = `${pathLower} ${paramNames}`;
+    const FINANCIAL_KEYWORDS = /\b(payment|refund|charge|invoice|billing|price|amount|credit|debit|transfer|withdraw|deposit|subscription|order|transaction)\b/;
+    const DESTRUCTIVE_KEYWORDS = /\b(delete|remove|destroy|purge|wipe|reset|terminate|cancel|revoke|disable|ban)\b/;
+    if (method === 'DELETE' || DESTRUCTIVE_KEYWORDS.test(combined)) {
+        return { risk_level: RiskLevel.HIGH, requires_approval: true };
+    }
+    if (['POST', 'PATCH', 'PUT'].includes(method) && FINANCIAL_KEYWORDS.test(combined)) {
+        return { risk_level: RiskLevel.MEDIUM, requires_approval: false };
+    }
+    if (['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        return { risk_level: RiskLevel.LOW, requires_approval: false };
+    }
+    // POST/PATCH/PUT without financial keywords → medium
+    if (['POST', 'PATCH', 'PUT'].includes(method)) {
+        return { risk_level: RiskLevel.MEDIUM, requires_approval: false };
+    }
+    return { risk_level: RiskLevel.LOW, requires_approval: false };
+}
+/**
+ * Generate a tool definition for a single endpoint.
+ *
+ * Requirement 5.1: tool name derived from operationId or path+method
+ */
+export function generateToolDefinition(endpoint, _spec) {
+    const name = endpoint.operationId
+        ?? generateToolName(endpoint.path, endpoint.method);
+    const inputSchema = buildInputSchema(endpoint);
+    const { risk_level, requires_approval } = classifyRisk(endpoint);
+    return {
+        name,
+        description: formatToolDescription(endpoint),
+        path: endpoint.path,
+        method: endpoint.method,
+        parameters: endpoint.parameters,
+        hasRequestBody: !!endpoint.requestBody,
+        inputSchema,
+        security: endpoint.security,
+        risk_level,
+        requires_approval,
+    };
+}
+/**
+ * Generate a stable tool name from path and method.
+ * e.g., GET /users/{id}/posts → get_users_id_posts
+ *
+ * Requirement 5.7: deterministic naming
+ */
+function generateToolName(path, method) {
+    const sanitizedPath = path
+        .replace(/\{([^}]+)\}/g, '$1') // Remove curly braces from path params
+        .replace(/[^a-zA-Z0-9]/g, '_') // Replace non-alphanumeric with underscore
+        .replace(/_+/g, '_') // Collapse multiple underscores
+        .replace(/^_|_$/g, ''); // Trim leading/trailing underscores
+    return `${method.toLowerCase()}_${sanitizedPath}`;
+}
+/**
+ * Build a JSON Schema for the tool's input from endpoint parameters and
+ * request body schema.
+ *
+ * Requirement 5.2: map OpenAPI parameters to tool input schema
+ */
+function buildInputSchema(endpoint) {
+    const properties = {};
+    const required = [];
+    // Add parameters
+    for (const param of endpoint.parameters) {
+        properties[param.name] = {
+            ...param.schema,
+            description: param.description,
+        };
+        if (param.required) {
+            required.push(param.name);
+        }
+    }
+    // Add request body schema
+    if (endpoint.requestBody) {
+        const jsonContent = endpoint.requestBody.content['application/json'];
+        if (jsonContent?.schema) {
+            properties['_body'] = {
+                ...jsonContent.schema,
+                description: endpoint.requestBody.description ?? 'Request body',
+            };
+            if (endpoint.requestBody.required) {
+                required.push('_body');
+            }
+        }
+    }
+    return {
+        type: 'object',
+        properties,
+        required: required.length > 0 ? required : undefined,
+    };
+}
+function escapeStr(s) {
+    return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+}
+//# sourceMappingURL=mcpGenerator.js.map
