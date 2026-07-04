@@ -112,6 +112,25 @@ export async function executeTool(toolName, input, headers = {}) {
   const requestHeaders = { ...headers, 'Content-Type': 'application/json' };
   let body = undefined;
 
+  // Map security schemes to environment variables (Requirement 5.3)
+  if (typeof process !== 'undefined' && process.env) {
+    const SECURITY_SCHEMES = ${JSON.stringify(spec.securitySchemes || {})};
+    for (const [schemeName, scheme] of Object.entries(SECURITY_SCHEMES)) {
+      const envPrefix = schemeName.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+      if ((scheme.type === 'http' && scheme.scheme === 'bearer') || scheme.type === 'oauth2') {
+        const token = process.env[\`\${envPrefix}_TOKEN\`] || process.env.LINKEDIN_ACCESS_TOKEN || process.env.ACCESS_TOKEN;
+        if (token && !requestHeaders['authorization']) {
+          requestHeaders['authorization'] = \`Bearer \${token}\`;
+        }
+      } else if (scheme.type === 'apiKey' && scheme.in === 'header' && scheme.name) {
+        const key = process.env[\`\${envPrefix}_API_KEY\`] || process.env[\`\${scheme.name.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}\`] || process.env.API_KEY;
+        if (key && !requestHeaders[scheme.name.toLowerCase()]) {
+          requestHeaders[scheme.name] = key;
+        }
+      }
+    }
+  }
+
   // Substitute path parameters
   for (const param of tool.parameters.filter(p => p.in === 'path')) {
     const value = input[param.name];

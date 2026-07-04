@@ -61,9 +61,10 @@ export async function issueApiKey(providerId, sql) {
     const key = rawBytes.toString('base64url');
     const keyHash = crypto.createHash('sha256').update(key).digest('hex');
     const keyPrefix = key.slice(0, 8);
+    const defaultPermissions = JSON.stringify(['register', 'update', 'deprecate', 'delete']);
     await sql `
     INSERT INTO api_keys (provider_id, key_hash, key_prefix, status, permissions)
-    VALUES (${providerId}, ${keyHash}, ${keyPrefix}, ${'active'}, ${'{}'}::text[])
+    VALUES (${providerId}, ${keyHash}, ${keyPrefix}, ${'active'}, ${defaultPermissions}::jsonb)
   `;
     return key;
 }

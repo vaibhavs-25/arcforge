@@ -23,7 +23,6 @@ const computeStack = new ComputeStack(app, 'CapabilityOS-Compute', {
     vpc: networkStack.vpc,
     lambdaSg: networkStack.lambdaSg,
     specsBucket: storageStack.specsBucket,
-    openSearchDomain: storageStack.openSearchDomain,
     eventBus: storageStack.eventBus,
     alarmTopic: storageStack.alarmTopic,
     dbSecretArn: networkStack.dbSecretArn,

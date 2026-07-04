@@ -37,6 +37,17 @@ describe('policyEngine - evaluateConditions', () => {
         expect(evaluateConditions([{ field: 'amount', operator: 'gt', value: 50 }], params)).toBe(true);
         expect(evaluateConditions([{ field: 'amount', operator: 'gte', value: 100 }], params)).toBe(true);
     });
+    it('coerces numeric strings for ordering comparisons (query/path params)', () => {
+        // Params arriving as strings ("600") must still compare numerically
+        // against numeric policy thresholds — otherwise a guardrail silently fails.
+        expect(evaluateConditions([{ field: 'amount', operator: 'gt', value: 500 }], { amount: '600' })).toBe(true);
+        expect(evaluateConditions([{ field: 'amount', operator: 'gt', value: 500 }], { amount: '400' })).toBe(false);
+        expect(evaluateConditions([{ field: 'amount', operator: 'lte', value: 500 }], { amount: '500' })).toBe(true);
+        // String value on the policy side is coerced too.
+        expect(evaluateConditions([{ field: 'amount', operator: 'gte', value: '1000' }], { amount: 1500 })).toBe(true);
+        // Non-numeric strings do not match (comparison is false, not a throw).
+        expect(evaluateConditions([{ field: 'amount', operator: 'gt', value: 500 }], { amount: 'abc' })).toBe(false);
+    });
     it('evaluates in and not_in', () => {
         expect(evaluateConditions([{ field: 'status', operator: 'in', value: ['active', 'pending'] }], { status: 'active' })).toBe(true);
         expect(evaluateConditions([{ field: 'status', operator: 'in', value: ['active', 'pending'] }], { status: 'failed' })).toBe(false);

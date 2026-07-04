@@ -1,6 +1,5 @@
 import { Stack, StackProps } from 'aws-cdk-lib';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as opensearch from 'aws-cdk-lib/aws-opensearchservice';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
@@ -18,8 +17,6 @@ import { Construct } from 'constructs';
 export declare class StorageStack extends Stack {
     /** The S3 bucket used to store OpenAPI specs and generation artifacts */
     readonly specsBucket: s3.Bucket;
-    /** The OpenSearch domain used for capability search */
-    readonly openSearchDomain: opensearch.Domain;
     /** The EventBridge custom event bus for capability lifecycle events */
     readonly eventBus: events.EventBus;
     /** The SNS topic for alarm notifications */

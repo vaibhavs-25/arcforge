@@ -3,3 +3,6 @@ cdk.out
 *.log
 .env
 .DS_Store
+
+# Private outreach notes — do not commit
+*.private.md

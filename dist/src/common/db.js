@@ -27,12 +27,14 @@ export function getSql(config) {
     const database = config?.database ?? process.env['DB_NAME'] ?? 'capabilityos';
     const username = config?.username ?? process.env['DB_USER'] ?? 'postgres';
     const password = config?.password ?? process.env['DB_PASSWORD'] ?? '';
+    const isLocalhost = host === 'localhost' || host === '127.0.0.1';
     _sql = postgres({
         host,
         port,
         database,
         username,
         password,
+        ssl: isLocalhost ? false : 'require',
         // Connection pool — capped low for Lambda (shared nothing per container)
         max: 5,
         // Release idle connections after 20 s so the pool doesn't hold DB slots

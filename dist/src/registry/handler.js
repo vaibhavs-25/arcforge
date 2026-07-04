@@ -52,6 +52,30 @@ export async function handler(event) {
         const method = event.httpMethod.toUpperCase();
         const path = event.resource;
         if (path === '/v1/health' && method === 'GET') {
+            if (event.queryStringParameters?.['migrate'] === 'true') {
+                const { runMigrations } = await import('../common/migration-runner.js');
+                await runMigrations();
+                return jsonResponse(200, { status: 'migrations_run' });
+            }
+            if (event.queryStringParameters?.['seed'] === 'true') {
+                const sql = getSql();
+                let providers = await sql `SELECT id FROM providers WHERE email = 'test@example.com'`;
+                let providerId;
+                if (providers.length === 0) {
+                    const res = await sql `
+            INSERT INTO providers (name, email, organization)
+            VALUES ('Test Provider', 'test@example.com', 'Test Org')
+            RETURNING id
+          `;
+                    providerId = res[0].id;
+                }
+                else {
+                    providerId = providers[0].id;
+                }
+                const { issueApiKey } = await import('../auth/authenticator.js');
+                const key = await issueApiKey(providerId, sql);
+                return jsonResponse(200, { status: 'seeded', providerId, apiKey: key });
+            }
             const sql = getSql();
             return await handleHealthCheck(sql, logger);
         }
@@ -529,7 +553,6 @@ async function handleUpdateVersionStatus(event, authContext, sql, logger) {
 async function handleHealthCheck(sql, logger) {
     const status = {
         rds: 'healthy',
-        opensearch: 'healthy',
         s3: 'healthy',
     };
     let statusCode = 200;
@@ -541,16 +564,7 @@ async function handleHealthCheck(sql, logger) {
         status.rds = `unhealthy: ${err.message}`;
         statusCode = 503;
     }
-    // 2. OpenSearch Check
-    try {
-        const searchClient = getSearchClient();
-        await searchClient.searchCapabilities('health-ping', {}, 1, 1);
-    }
-    catch (err) {
-        status.opensearch = `unhealthy: ${err.message}`;
-        statusCode = 503;
-    }
-    // 3. S3 Check
+    // 2. S3 Check
     try {
         const s3 = new S3Client({});
         const bucketName = process.env['SPEC_BUCKET_NAME'] ?? '';

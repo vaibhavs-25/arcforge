@@ -3,6 +3,22 @@ import { getCapabilityById } from '../registry/repository.js';
 import { getLatestActiveVersion } from '../registry/versionRepository.js';
 const ajv = new Ajv({ allErrors: true, strict: false });
 /**
+ * Ensure a value from the database is a parsed JSON object.
+ * The `postgres` driver sometimes returns JSONB columns as strings
+ * when data was inserted with `JSON.stringify(obj)::jsonb`.
+ */
+function ensureJsonParsed(value) {
+    if (typeof value === 'string') {
+        try {
+            return JSON.parse(value);
+        }
+        catch {
+            return {};
+        }
+    }
+    return value ?? {};
+}
+/**
  * Execute a test call against the capability's external API endpoint and validate the response
  * against the capability's defined output JSON schema.
  */
@@ -14,8 +30,8 @@ export async function runApiValidationTest(sql, capabilityId, organizationId, in
     }
     // Use latest version for schemas & invocation info
     const versionRow = await getLatestActiveVersion(sql, capabilityId);
-    const outputSchema = versionRow ? versionRow.output_schema : capability.output_schema;
-    const invocationMethod = versionRow ? versionRow.invocation_method : capability.invocation_method;
+    const outputSchema = ensureJsonParsed(versionRow ? versionRow.output_schema : capability.output_schema);
+    const invocationMethod = ensureJsonParsed(versionRow ? versionRow.invocation_method : capability.invocation_method);
     let urlPath = invocationMethod.path || '/';
     const baseUrl = invocationMethod.baseUrl || '';
     const queryParams = new URLSearchParams();
@@ -144,8 +160,8 @@ export async function runMcpComplianceTest(sql, capabilityId, organizationId) {
         errors.push(`Tool description exceeds 200 characters (got ${capability.description.length})`);
     }
     // 3. Validate input schema is valid JSON schema of type object
-    const schema = capability.input_schema;
-    if (!schema || typeof schema !== 'object') {
+    const schema = ensureJsonParsed(capability.input_schema);
+    if (!schema || typeof schema !== 'object' || Object.keys(schema).length === 0) {
         errors.push('Input schema is not a valid JSON object');
     }
     else {

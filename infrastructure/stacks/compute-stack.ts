@@ -7,8 +7,8 @@ import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as opensearch from 'aws-cdk-lib/aws-opensearchservice';
 import * as events from 'aws-cdk-lib/aws-events';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as sns from 'aws-cdk-lib/aws-sns';
 
 /**
@@ -18,7 +18,6 @@ export interface ComputeStackProps extends StackProps {
   vpc: ec2.Vpc;
   lambdaSg: ec2.SecurityGroup;
   specsBucket: s3.Bucket;
-  openSearchDomain: opensearch.Domain;
   eventBus: events.EventBus;
   alarmTopic: sns.Topic;
   dbSecretArn: string;
@@ -68,11 +67,12 @@ export class ComputeStack extends Stack {
       vpc,
       lambdaSg,
       specsBucket,
-      openSearchDomain,
       eventBus,
       alarmTopic: _alarmTopic, // reserved for future CloudWatch alarm wiring
       dbSecretArn,
     } = props;
+
+    const dbSecret = secretsmanager.Secret.fromSecretCompleteArn(this, 'DbSecret', dbSecretArn);
 
     // ── VPC subnet selection: PRIVATE_WITH_EGRESS for all Lambdas ──────────────
     const privateSubnets: ec2.SubnetSelection = {
@@ -88,8 +88,12 @@ export class ComputeStack extends Stack {
       vpcSubnets: privateSubnets,
       securityGroups: [lambdaSg],
       environment: {
+        DB_HOST: dbSecret.secretValueFromJson('host').unsafeUnwrap(),
+        DB_PORT: dbSecret.secretValueFromJson('port').unsafeUnwrap(),
+        DB_NAME: dbSecret.secretValueFromJson('dbname').unsafeUnwrap(),
+        DB_USER: dbSecret.secretValueFromJson('username').unsafeUnwrap(),
+        DB_PASSWORD: dbSecret.secretValueFromJson('password').unsafeUnwrap(),
         DB_SECRET_ARN: dbSecretArn,
-        OPENSEARCH_ENDPOINT: openSearchDomain.domainEndpoint,
         SPEC_BUCKET_NAME: specsBucket.bucketName,
         EVENTBRIDGE_BUS_ARN: eventBus.eventBusArn,
         LOG_LEVEL: 'INFO',
@@ -133,18 +137,6 @@ export class ComputeStack extends Stack {
       );
     };
 
-    // ── Helper: grant read/write access to the OpenSearch domain ──────────────
-    const grantOpenSearch = (fn: lambda.Function): void => {
-      fn.addToRolePolicy(
-        new iam.PolicyStatement({
-          sid: 'AllowOpenSearchHttp',
-          effect: iam.Effect.ALLOW,
-          actions: ['es:ESHttpPost', 'es:ESHttpGet', 'es:ESHttpPut'],
-          resources: [`${openSearchDomain.domainArn}/*`],
-        }),
-      );
-    };
-
     // ── Helper: grant S3 object access on the specs bucket ────────────────────
     const grantSpecsBucket = (fn: lambda.Function): void => {
       fn.addToRolePolicy(
@@ -182,7 +174,6 @@ export class ComputeStack extends Stack {
       'handler.handler',
     );
     grantDbSecret(registryHandler);
-    grantOpenSearch(registryHandler);
     grantEventBus(registryHandler);
 
     // ── 2. spec-validator — Generation Step 1 ─────────────────────────────────
@@ -245,7 +236,6 @@ export class ComputeStack extends Stack {
       'handler.handler',
     );
     grantDbSecret(executionProxy);
-    grantOpenSearch(executionProxy);
 
     // ── 8. permissions-handler (Module 5: Permission Engine) ──────────────────
     // Handles all /v1/policies routes
@@ -286,6 +276,7 @@ export class ComputeStack extends Stack {
       lambdaFunction: generationCleanup,
       comment: 'Run cleanup on pipeline failure then transition to Fail state',
       retryOnServiceExceptions: false,
+      payloadResponseOnly: true,
     });
 
     // Final Fail state
@@ -302,6 +293,7 @@ export class ComputeStack extends Stack {
       comment: 'Step 1 — Validate the submitted OpenAPI spec',
       taskTimeout: sfn.Timeout.duration(Duration.seconds(60)),
       retryOnServiceExceptions: false,
+      payloadResponseOnly: true,
     });
     validateSpec.addCatch(cleanupAndFail, {
       errors: ['States.ALL'],
@@ -314,6 +306,7 @@ export class ComputeStack extends Stack {
       comment: 'Step 2 — Parse and extract capability metadata from the spec',
       taskTimeout: sfn.Timeout.duration(Duration.seconds(60)),
       retryOnServiceExceptions: false,
+      payloadResponseOnly: true,
     });
     parseSpec.addCatch(cleanupAndFail, {
       errors: ['States.ALL'],
@@ -326,6 +319,7 @@ export class ComputeStack extends Stack {
       comment: 'Step 3 — Generate MCP wrapper from parsed spec',
       taskTimeout: sfn.Timeout.duration(Duration.seconds(120)),
       retryOnServiceExceptions: false,
+      payloadResponseOnly: true,
     });
     generateMcp.addCatch(cleanupAndFail, {
       errors: ['States.ALL'],
@@ -338,6 +332,7 @@ export class ComputeStack extends Stack {
       comment: 'Step 4 — Publish generated capability to registry and EventBridge',
       taskTimeout: sfn.Timeout.duration(Duration.seconds(60)),
       retryOnServiceExceptions: false,
+      payloadResponseOnly: true,
     });
     publishCapabilities.addCatch(cleanupAndFail, {
       errors: ['States.ALL'],

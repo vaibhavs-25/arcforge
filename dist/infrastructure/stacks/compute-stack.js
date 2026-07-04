@@ -1,9 +1,11 @@
 import { Stack, CfnOutput, Duration } from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 /**
  * CapabilityOS Compute Stack
  *
@@ -35,8 +37,9 @@ export class ComputeStack extends Stack {
     testingHandler;
     constructor(scope, id, props) {
         super(scope, id, props);
-        const { vpc, lambdaSg, specsBucket, openSearchDomain, eventBus, alarmTopic: _alarmTopic, // reserved for future CloudWatch alarm wiring
+        const { vpc, lambdaSg, specsBucket, eventBus, alarmTopic: _alarmTopic, // reserved for future CloudWatch alarm wiring
         dbSecretArn, } = props;
+        const dbSecret = secretsmanager.Secret.fromSecretCompleteArn(this, 'DbSecret', dbSecretArn);
         // ── VPC subnet selection: PRIVATE_WITH_EGRESS for all Lambdas ──────────────
         const privateSubnets = {
             subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
@@ -45,28 +48,40 @@ export class ComputeStack extends Stack {
         const sharedLambdaProps = {
             runtime: lambda.Runtime.NODEJS_22_X,
             timeout: Duration.seconds(300),
-            reservedConcurrentExecutions: 50,
             tracing: lambda.Tracing.ACTIVE, // X-Ray (Requirement 12.4)
             vpc,
             vpcSubnets: privateSubnets,
             securityGroups: [lambdaSg],
             environment: {
+                DB_HOST: dbSecret.secretValueFromJson('host').unsafeUnwrap(),
+                DB_PORT: dbSecret.secretValueFromJson('port').unsafeUnwrap(),
+                DB_NAME: dbSecret.secretValueFromJson('dbname').unsafeUnwrap(),
+                DB_USER: dbSecret.secretValueFromJson('username').unsafeUnwrap(),
+                DB_PASSWORD: dbSecret.secretValueFromJson('password').unsafeUnwrap(),
                 DB_SECRET_ARN: dbSecretArn,
-                OPENSEARCH_ENDPOINT: openSearchDomain.domainEndpoint,
                 SPEC_BUCKET_NAME: specsBucket.bucketName,
                 EVENTBRIDGE_BUS_ARN: eventBus.eventBusArn,
                 LOG_LEVEL: 'INFO',
                 NODE_OPTIONS: '--enable-source-maps',
             },
         };
-        // ── Helper: create a Lambda function ──────────────────────────────────────
-        const makeFn = (id, functionName, assetPath, handler, overrides) => new lambda.Function(this, id, {
-            ...sharedLambdaProps,
-            functionName,
-            code: lambda.Code.fromAsset(assetPath),
-            handler,
-            ...overrides,
-        });
+        // ── Helper: create a Lambda function using NodejsFunction ─────────────────
+        const makeFn = (id, functionName, assetPath, handler, overrides) => {
+            const [fileName, exportName] = handler.split('.');
+            const entry = `${assetPath}/${fileName}.ts`;
+            return new NodejsFunction(this, id, {
+                ...sharedLambdaProps,
+                functionName,
+                entry,
+                handler: exportName,
+                bundling: {
+                    minify: false,
+                    sourceMap: true,
+                    externalModules: ['@aws-sdk/*'],
+                },
+                ...overrides,
+            });
+        };
         // ── Helper: grant secretsmanager:GetSecretValue on the DB secret ───────────
         const grantDbSecret = (fn) => {
             fn.addToRolePolicy(new iam.PolicyStatement({
@@ -74,15 +89,6 @@ export class ComputeStack extends Stack {
                 effect: iam.Effect.ALLOW,
                 actions: ['secretsmanager:GetSecretValue'],
                 resources: [dbSecretArn],
-            }));
-        };
-        // ── Helper: grant read/write access to the OpenSearch domain ──────────────
-        const grantOpenSearch = (fn) => {
-            fn.addToRolePolicy(new iam.PolicyStatement({
-                sid: 'AllowOpenSearchHttp',
-                effect: iam.Effect.ALLOW,
-                actions: ['es:ESHttpPost', 'es:ESHttpGet', 'es:ESHttpPut'],
-                resources: [`${openSearchDomain.domainArn}/*`],
             }));
         };
         // ── Helper: grant S3 object access on the specs bucket ────────────────────
@@ -110,7 +116,6 @@ export class ComputeStack extends Stack {
         // Handles all /v1/capabilities routes
         const registryHandler = makeFn('RegistryHandlerFn', 'registry-handler', 'src/registry', 'handler.handler');
         grantDbSecret(registryHandler);
-        grantOpenSearch(registryHandler);
         grantEventBus(registryHandler);
         // ── 2. spec-validator — Generation Step 1 ─────────────────────────────────
         const specValidator = makeFn('SpecValidatorFn', 'spec-validator', 'src/generation', 'validator.handler');
@@ -137,7 +142,6 @@ export class ComputeStack extends Stack {
         // Handles all /v1/invoke routes
         const executionProxy = makeFn('ExecutionProxyFn', 'execution-proxy', 'src/execution', 'handler.handler');
         grantDbSecret(executionProxy);
-        grantOpenSearch(executionProxy);
         // ── 8. permissions-handler (Module 5: Permission Engine) ──────────────────
         // Handles all /v1/policies routes
         const permissionsHandler = makeFn('PermissionsHandlerFn', 'permissions-handler', 'src/permissions', 'handler.handler');
@@ -158,6 +162,7 @@ export class ComputeStack extends Stack {
             lambdaFunction: generationCleanup,
             comment: 'Run cleanup on pipeline failure then transition to Fail state',
             retryOnServiceExceptions: false,
+            payloadResponseOnly: true,
         });
         // Final Fail state
         const failState = new sfn.Fail(this, 'PipelineFailed', {
@@ -170,6 +175,7 @@ export class ComputeStack extends Stack {
             comment: 'Step 1 — Validate the submitted OpenAPI spec',
             taskTimeout: sfn.Timeout.duration(Duration.seconds(60)),
             retryOnServiceExceptions: false,
+            payloadResponseOnly: true,
         });
         validateSpec.addCatch(cleanupAndFail, {
             errors: ['States.ALL'],
@@ -181,6 +187,7 @@ export class ComputeStack extends Stack {
             comment: 'Step 2 — Parse and extract capability metadata from the spec',
             taskTimeout: sfn.Timeout.duration(Duration.seconds(60)),
             retryOnServiceExceptions: false,
+            payloadResponseOnly: true,
         });
         parseSpec.addCatch(cleanupAndFail, {
             errors: ['States.ALL'],
@@ -192,6 +199,7 @@ export class ComputeStack extends Stack {
             comment: 'Step 3 — Generate MCP wrapper from parsed spec',
             taskTimeout: sfn.Timeout.duration(Duration.seconds(120)),
             retryOnServiceExceptions: false,
+            payloadResponseOnly: true,
         });
         generateMcp.addCatch(cleanupAndFail, {
             errors: ['States.ALL'],
@@ -203,6 +211,7 @@ export class ComputeStack extends Stack {
             comment: 'Step 4 — Publish generated capability to registry and EventBridge',
             taskTimeout: sfn.Timeout.duration(Duration.seconds(60)),
             retryOnServiceExceptions: false,
+            payloadResponseOnly: true,
         });
         publishCapabilities.addCatch(cleanupAndFail, {
             errors: ['States.ALL'],

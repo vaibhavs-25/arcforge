@@ -290,16 +290,21 @@ export async function handler(
       'Content-Type': 'application/json',
     };
 
-    // Forward incoming authorization & credentials
+    // Forward ONLY explicit target-auth headers to the upstream. Platform
+    // credentials — the CapabilityOS `Authorization` key and the API Gateway
+    // `X-Api-Key` — must never be forwarded to a third-party API: doing so
+    // leaks our keys and breaks upstreams that inspect those headers (e.g. an
+    // upstream rejecting a foreign X-Api-Key). Callers pass target credentials
+    // explicitly via `X-Auth-Target` or `x-auth-*` headers.
     const incomingHeaders = event.headers;
     for (const [key, val] of Object.entries(incomingHeaders)) {
       const k = key.toLowerCase();
-      if (k === 'authorization' || k === 'x-api-key' || k.startsWith('x-api-') || k.startsWith('x-auth-')) {
+      if (k.startsWith('x-auth-') && k !== 'x-auth-target') {
         if (val) headers[k] = val as string;
       }
     }
 
-    // Map custom target authentication header to Authorization for downstream APIs
+    // Map the explicit target-auth header to Authorization for the upstream.
     const targetAuth = event.headers['X-Auth-Target'] || event.headers['x-auth-target'];
     if (targetAuth) {
       headers['authorization'] = targetAuth as string;

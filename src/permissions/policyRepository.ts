@@ -56,6 +56,19 @@ export interface UpdatePolicyInput {
 // Repository functions
 // ---------------------------------------------------------------------------
 
+function mapPolicyRow(row: any): PolicyRow {
+  if (!row) return row;
+  return {
+    ...row,
+    conditions: typeof row.conditions === 'string' ? JSON.parse(row.conditions) : row.conditions,
+  };
+}
+
+function mapPolicyRowOrUndefined(row: any): PolicyRow | undefined {
+  if (!row) return undefined;
+  return mapPolicyRow(row);
+}
+
 /**
  * Create a new policy in the organization.
  */
@@ -83,7 +96,7 @@ export async function createPolicy(
     )
     RETURNING *
   `;
-  return rows[0];
+  return mapPolicyRow(rows[0]);
 }
 
 /**
@@ -96,7 +109,7 @@ export async function getPolicyById(
   const rows = await sql<PolicyRow[]>`
     SELECT * FROM policies WHERE id = ${policyId}
   `;
-  return rows[0];
+  return mapPolicyRowOrUndefined(rows[0]);
 }
 
 /**
@@ -128,7 +141,7 @@ export async function listPolicies(
       ORDER BY created_at DESC
       LIMIT ${pageSize} OFFSET ${offset}
     `;
-    return { rows, total };
+    return { rows: rows.map(mapPolicyRow), total };
   }
 
   // All policies for the organization
@@ -144,7 +157,7 @@ export async function listPolicies(
     ORDER BY created_at DESC
     LIMIT ${pageSize} OFFSET ${offset}
   `;
-  return { rows, total };
+  return { rows: rows.map(mapPolicyRow), total };
 }
 
 /**
@@ -157,7 +170,7 @@ export async function getApplicablePolicies(
   organizationId: string,
   agentId: string,
 ): Promise<PolicyRow[]> {
-  return sql<PolicyRow[]>`
+  const rows = await sql<PolicyRow[]>`
     SELECT * FROM policies
     WHERE organization_id = ${organizationId}
       AND (agent_id = ${agentId} OR agent_id IS NULL)
@@ -166,6 +179,7 @@ export async function getApplicablePolicies(
       CASE WHEN agent_id IS NOT NULL THEN 0 ELSE 1 END ASC,
       created_at ASC
   `;
+  return rows.map(mapPolicyRow);
 }
 
 /**
@@ -213,7 +227,7 @@ export async function updatePolicy(
   `;
 
   const rows = await sql.unsafe(query, values as string[]) as PolicyRow[];
-  return rows[0];
+  return mapPolicyRowOrUndefined(rows[0]);
 }
 
 /**

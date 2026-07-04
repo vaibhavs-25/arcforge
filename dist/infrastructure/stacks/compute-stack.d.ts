@@ -3,7 +3,6 @@ import { Construct } from 'constructs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as opensearch from 'aws-cdk-lib/aws-opensearchservice';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as sns from 'aws-cdk-lib/aws-sns';
 /**
@@ -13,7 +12,6 @@ export interface ComputeStackProps extends StackProps {
     vpc: ec2.Vpc;
     lambdaSg: ec2.SecurityGroup;
     specsBucket: s3.Bucket;
-    openSearchDomain: opensearch.Domain;
     eventBus: events.EventBus;
     alarmTopic: sns.Topic;
     dbSecretArn: string;

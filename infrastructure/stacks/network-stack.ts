@@ -56,6 +56,9 @@ export class NetworkStack extends Stack {
     //   PRIVATE_ISOLATED    – RDS: no internet access
     this.vpc = new Vpc(this, 'CapabilityOsVpc', {
       maxAzs: 2,
+      // Single NAT gateway (shared across AZs) to cut cost — one NAT is ~$33/mo.
+      // Acceptable for this stage: loses per-AZ NAT redundancy only.
+      natGateways: 1,
       subnetConfiguration: [
         {
           cidrMask: 24,

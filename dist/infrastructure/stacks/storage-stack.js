@@ -1,10 +1,7 @@
 import { Stack, RemovalPolicy, CfnOutput, Duration, } from 'aws-cdk-lib';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as opensearch from 'aws-cdk-lib/aws-opensearchservice';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as sns from 'aws-cdk-lib/aws-sns';
-import * as iam from 'aws-cdk-lib/aws-iam';
 /**
  * CapabilityOS Storage Stack
  *
@@ -19,8 +16,6 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 export class StorageStack extends Stack {
     /** The S3 bucket used to store OpenAPI specs and generation artifacts */
     specsBucket;
-    /** The OpenSearch domain used for capability search */
-    openSearchDomain;
     /** The EventBridge custom event bus for capability lifecycle events */
     eventBus;
     /** The SNS topic for alarm notifications */
@@ -53,56 +48,10 @@ export class StorageStack extends Stack {
                 },
             ],
         });
-        // -------------------------------------------------------------------------
-        // OpenSearch Domain — capability metadata indexing and kNN semantic search
-        // Requirement 10.5: Amazon OpenSearch Service for indexing and semantic search
-        // -------------------------------------------------------------------------
-        this.openSearchDomain = new opensearch.Domain(this, 'CapabilitySearchDomain', {
-            domainName: 'capability-os-search',
-            // OpenSearch 2.11 with kNN plugin support
-            version: opensearch.EngineVersion.OPENSEARCH_2_11,
-            // Single data node for MVP (t3.medium.search)
-            capacity: {
-                dataNodes: 1,
-                dataNodeInstanceType: 't3.medium.search',
-                // No dedicated master for MVP single-node setup
-                masterNodes: 0,
-            },
-            // EBS storage: 20 GB gp3
-            ebs: {
-                enabled: true,
-                volumeSize: 20,
-                volumeType: ec2.EbsDeviceVolumeType.GP3,
-            },
-            // Encryption at rest enabled
-            encryptionAtRest: {
-                enabled: true,
-            },
-            // Node-to-node encryption enabled
-            nodeToNodeEncryption: true,
-            // Enforce HTTPS
-            enforceHttps: true,
-            // Fine-grained access control disabled; using resource-based (domain) policy
-            fineGrainedAccessControl: {
-                masterUserName: undefined,
-            },
-            // Advanced security options disabled — rely on resource-based IAM policy
-            // (no Cognito, no master user required for MVP)
-            // Automated snapshots at 0:00 UTC
-            automatedSnapshotStartHour: 0,
-            // Retain domain on stack deletion
-            removalPolicy: RemovalPolicy.RETAIN,
-        });
-        // Attach a resource-based access policy that grants the AWS account root
-        // full access. Lambda execution roles will be granted specific permissions
-        // via IAM in the compute stack.
-        this.openSearchDomain.addAccessPolicies(new iam.PolicyStatement({
-            sid: 'AllowAccountRootFullAccess',
-            effect: iam.Effect.ALLOW,
-            principals: [new iam.AccountRootPrincipal()],
-            actions: ['es:*'],
-            resources: [`${this.openSearchDomain.domainArn}/*`],
-        }));
+        // NOTE: The OpenSearch domain was removed to cut cost. Capability search
+        // falls back to PostgreSQL (see registry/handler.ts handleSearch), which is
+        // sufficient at this stage. Re-introduce a domain here when semantic/kNN
+        // ranking is needed at scale.
         // -------------------------------------------------------------------------
         // EventBridge custom event bus — capability lifecycle events
         // Requirement 15.1: publish events for each capability lifecycle transition
@@ -131,17 +80,6 @@ export class StorageStack extends Stack {
             exportName: 'specBucketArn',
             value: this.specsBucket.bucketArn,
             description: 'ARN of the S3 bucket for OpenAPI specs and generation artifacts',
-        });
-        // OpenSearch exports
-        new CfnOutput(this, 'OpenSearchEndpoint', {
-            exportName: 'openSearchEndpoint',
-            value: this.openSearchDomain.domainEndpoint,
-            description: 'Endpoint URL of the OpenSearch domain',
-        });
-        new CfnOutput(this, 'OpenSearchDomainArn', {
-            exportName: 'openSearchDomainArn',
-            value: this.openSearchDomain.domainArn,
-            description: 'ARN of the OpenSearch domain',
         });
         // EventBridge exports
         new CfnOutput(this, 'EventBusName', {

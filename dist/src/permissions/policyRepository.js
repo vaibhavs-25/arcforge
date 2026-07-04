@@ -5,6 +5,19 @@
 // ---------------------------------------------------------------------------
 // Repository functions
 // ---------------------------------------------------------------------------
+function mapPolicyRow(row) {
+    if (!row)
+        return row;
+    return {
+        ...row,
+        conditions: typeof row.conditions === 'string' ? JSON.parse(row.conditions) : row.conditions,
+    };
+}
+function mapPolicyRowOrUndefined(row) {
+    if (!row)
+        return undefined;
+    return mapPolicyRow(row);
+}
 /**
  * Create a new policy in the organization.
  */
@@ -29,7 +42,7 @@ export async function createPolicy(sql, input) {
     )
     RETURNING *
   `;
-    return rows[0];
+    return mapPolicyRow(rows[0]);
 }
 /**
  * Get a policy by its ID.
@@ -38,7 +51,7 @@ export async function getPolicyById(sql, policyId) {
     const rows = await sql `
     SELECT * FROM policies WHERE id = ${policyId}
   `;
-    return rows[0];
+    return mapPolicyRowOrUndefined(rows[0]);
 }
 /**
  * List all policies for an organization with optional agent filter.
@@ -61,7 +74,7 @@ export async function listPolicies(sql, organizationId, agentId, page = 1, pageS
       ORDER BY created_at DESC
       LIMIT ${pageSize} OFFSET ${offset}
     `;
-        return { rows, total };
+        return { rows: rows.map(mapPolicyRow), total };
     }
     // All policies for the organization
     const countRows = await sql `
@@ -75,7 +88,7 @@ export async function listPolicies(sql, organizationId, agentId, page = 1, pageS
     ORDER BY created_at DESC
     LIMIT ${pageSize} OFFSET ${offset}
   `;
-    return { rows, total };
+    return { rows: rows.map(mapPolicyRow), total };
 }
 /**
  * Fetch all active policies applicable to a given agent + organization.
@@ -83,7 +96,7 @@ export async function listPolicies(sql, organizationId, agentId, page = 1, pageS
  * Used by the policy engine during invocation evaluation.
  */
 export async function getApplicablePolicies(sql, organizationId, agentId) {
-    return sql `
+    const rows = await sql `
     SELECT * FROM policies
     WHERE organization_id = ${organizationId}
       AND (agent_id = ${agentId} OR agent_id IS NULL)
@@ -92,6 +105,7 @@ export async function getApplicablePolicies(sql, organizationId, agentId) {
       CASE WHEN agent_id IS NOT NULL THEN 0 ELSE 1 END ASC,
       created_at ASC
   `;
+    return rows.map(mapPolicyRow);
 }
 /**
  * Update an existing policy. Only provided fields are updated.
@@ -130,7 +144,7 @@ export async function updatePolicy(sql, policyId, organizationId, fields) {
     RETURNING *
   `;
     const rows = await sql.unsafe(query, values);
-    return rows[0];
+    return mapPolicyRowOrUndefined(rows[0]);
 }
 /**
  * Delete a policy. Ownership enforced by organization_id.

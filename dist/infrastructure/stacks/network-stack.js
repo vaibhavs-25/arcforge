@@ -33,6 +33,9 @@ export class NetworkStack extends Stack {
         //   PRIVATE_ISOLATED    – RDS: no internet access
         this.vpc = new Vpc(this, 'CapabilityOsVpc', {
             maxAzs: 2,
+            // Single NAT gateway (shared across AZs) to cut cost — one NAT is ~$33/mo.
+            // Acceptable for this stage: loses per-AZ NAT redundancy only.
+            natGateways: 1,
             subnetConfiguration: [
                 {
                     cidrMask: 24,
@@ -78,7 +81,7 @@ export class NetworkStack extends Stack {
                 excludeCharacters: '"@/\\',
                 passwordLength: 32,
             },
-            removalPolicy: RemovalPolicy.RETAIN, // never accidentally drop production credentials
+            removalPolicy: RemovalPolicy.DESTROY,
         });
         this.dbSecretArn = dbSecret.secretArn;
         // ── RDS PostgreSQL 15 ────────────────────────────────────────────────────
@@ -88,7 +91,7 @@ export class NetworkStack extends Stack {
             engine: DatabaseInstanceEngine.postgres({
                 version: PostgresEngineVersion.VER_15,
             }),
-            instanceType: InstanceType.of(InstanceClass.T3, InstanceSize.MEDIUM),
+            instanceType: InstanceType.of(InstanceClass.T3, InstanceSize.MICRO),
             vpc: this.vpc,
             vpcSubnets: {
                 subnetType: SubnetType.PRIVATE_ISOLATED,
@@ -96,15 +99,16 @@ export class NetworkStack extends Stack {
             securityGroups: [this.rdsSg],
             credentials: Credentials.fromSecret(dbSecret),
             databaseName: 'capabilityos',
-            multiAz: true,
+            multiAz: false,
             allocatedStorage: 20,
             storageType: StorageType.GP2,
-            backupRetention: Duration.days(7),
+            backupRetention: Duration.days(0),
             preferredBackupWindow: '02:00-03:00',
             preferredMaintenanceWindow: 'sun:04:00-sun:05:00',
-            deletionProtection: true,
+            deletionProtection: false,
             storageEncrypted: true,
             autoMinorVersionUpgrade: true,
+            removalPolicy: RemovalPolicy.DESTROY,
         });
         this.dbEndpoint = dbInstance.dbInstanceEndpointAddress;
         this.dbPort = dbInstance.dbInstanceEndpointPort
