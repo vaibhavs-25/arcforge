@@ -22,6 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <a href="/register">Register</a>
                   <a href="/policies">Policies</a>
                   <a href="/audit">Audit</a>
+                  <a href="/connect">Connect</a>
                   <a href="/" data-signout>Sign out</a>
                 </>
               ) : (
