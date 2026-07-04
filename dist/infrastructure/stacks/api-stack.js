@@ -237,6 +237,22 @@ export class ApiStack extends Stack {
         testCapabilityByIdReport.addMethod('GET', getIntegration(props?.testingHandler), securedMethodOptions('GET', {
             'method.request.path.id': true,
         }));
+        // POST /v1/register — Public developer self-registration (NO API key required).
+        // Returns a provider identity + provider API key so any developer can onboard.
+        const register = v1.addResource('register');
+        register.addMethod('POST', getIntegration(props?.registryHandler), {
+            apiKeyRequired: false,
+            methodResponses: [
+                {
+                    statusCode: '201',
+                    responseParameters: {
+                        'method.response.header.Access-Control-Allow-Origin': true,
+                    },
+                },
+                { statusCode: '400' },
+                { statusCode: '500' },
+            ],
+        });
         // GET /v1/health — Health check (NO API key required per spec)
         const health = v1.addResource('health');
         health.addMethod('GET', getIntegration(props?.registryHandler), {

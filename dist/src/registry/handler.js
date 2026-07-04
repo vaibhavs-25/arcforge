@@ -79,6 +79,42 @@ export async function handler(event) {
             const sql = getSql();
             return await handleHealthCheck(sql, logger);
         }
+        // Public self-service developer registration (no API key required).
+        // Creates (or reuses) a provider identity by email and issues a fresh
+        // provider API key. This lets any developer onboard to the MCP without a
+        // manual key hand-off. NOTE: capabilities are currently a shared catalog —
+        // per-tenant isolation of list/invoke is a follow-up.
+        if (path === '/v1/register' && method === 'POST') {
+            const sql = getSql();
+            const body = parseJsonBody(event.body);
+            const email = String(body['email'] ?? '').trim().toLowerCase();
+            const name = String(body['name'] ?? 'Developer').trim() || 'Developer';
+            const organization = String(body['organization'] ?? '').trim() || null;
+            if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+                return jsonResponse(400, buildErrorResponse(ErrorCode.VALIDATION_ERROR, 'A valid "email" is required to register'));
+            }
+            const existing = await sql `SELECT id FROM providers WHERE email = ${email}`;
+            let providerId;
+            if (existing.length === 0) {
+                const created = await sql `
+          INSERT INTO providers (name, email, organization)
+          VALUES (${name}, ${email}, ${organization})
+          RETURNING id
+        `;
+                providerId = created[0].id;
+            }
+            else {
+                providerId = existing[0].id;
+            }
+            const { issueApiKey } = await import('../auth/authenticator.js');
+            const apiKey = await issueApiKey(providerId, sql);
+            logger.info('provider.registered', 'Developer self-registered', { provider_id: providerId });
+            return jsonResponse(201, {
+                providerId,
+                apiKey,
+                message: 'Store this API key securely — it is shown only once. Use it as the Authorization: ApiKey <key> header (CAPABILITYOS_PROVIDER_KEY).',
+            });
+        }
         const sql = getSql();
         const authContext = await authenticateRequest(event.headers['Authorization'] ?? event.headers['authorization'], sql);
         const startTime = Date.now();
