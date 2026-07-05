@@ -66,67 +66,61 @@ start **[Loom](https://www.loom.com)**.
 
 # 🎬 THE FULL SCRIPT (say this; do the actions in brackets)
 
-## 0. Intro (~25 sec) — *voiceover / to camera*
-> "Hey — quick two-minute look at what I've built. AI agents are starting to take *real*
-> actions — calling APIs, moving money, changing data. The hard part isn't building the agent,
-> it's letting it act **without a safety net**. **CapabilityOS is a governance layer that sits
-> between your agent and any API** — every call is authenticated, checked against policies you
-> set, rate-limited, and logged, *before* it reaches the real system. You register an API once,
-> and from then on every agent action is governed. Let me show you — the control plane first,
-> then an actual agent getting governed live."
+## 0. Intro (~20 sec) — *just talk, don't read*
+> "Hi — I want to quickly show you something I built. So, AI agents are starting to actually
+> *do* things now — call APIs, make payments, change data. The problem is, how do you let an
+> agent do that without it messing up? Like, what stops it from refunding ten thousand dollars
+> by accident? That's what I built. It sits between the agent and your APIs, and checks every
+> action against rules you set, before it runs. Let me just show you."
 
-*(Optional: show the diagram on screen for 5 seconds here.)*
+*(Optional: show the diagram for a few seconds here.)*
 
-## 1. The console — what's in it (~45 sec)
+## 1. The console — what's in it (~40 sec)
 *[On the **Capabilities** page.]*
-> "This is the developer console. **Capabilities** are the tools my agents can use — each is
-> an API I registered. I paste an OpenAPI spec and every endpoint becomes a *governed* tool:
-> a refund tool, a weather API, user lookups, and more."
+> "So this is the dashboard. These are the tools my agents can use — each one is just an API I
+> connected. I paste in an API's spec and every endpoint shows up here as a tool."
 
 *[Click a capability → **Details & test**.]*
-> "I can see exactly how each one is called — and test it right here."
+> "I can click any tool to see how it works, and test it right here."
 
 *[Click **Policies**.]*
-> "This is the governance. I set rules on the actual parameters of a call — like **'deny any
-> refund over $500.'** Allow, deny, or require human approval."
+> "This is where I set the rules. Like — block any refund over 500 dollars. I can allow it,
+> block it, or ask a human to approve."
 
 *[Click **Audit**.]*
-> "Every agent action lands here — allowed or blocked — with the exact parameters."
+> "And this is the log — every action an agent takes shows up here."
 
 *[Click **Connect**.]*
-> "And any AI agent — Claude, Cursor, your own stack — connects with one config. Let me show
-> you exactly that."
+> "And any agent connects with one line of config. Let me show you that live."
 
-## 2. The live agent — governance in action (~60 sec)
-*[Switch to the fresh Claude Code session. Paste each prompt; let the tool call run.]*
+## 2. The live agent (~55 sec)
+*[Switch to the fresh Claude Code session. Paste each prompt.]*
 
 **Prompt 1 — discover:**
 > `List my CapabilityOS capabilities.`
 
-*Say:* "Here's a real AI agent connected to CapabilityOS — it can see my tools."
+*Say:* "So here's a real agent connected to it. First let me have it list the tools."
 
-**Prompt 2 — a normal, allowed call:**
+**Prompt 2 — a normal call:**
 > `You're a support agent. Get the current temperature in Delhi (latitude 28.6139, longitude 77.209) using the getCurrentWeather capability.`
 
-*Say:* "First a normal request. **Allowed** — real data comes straight back. Ordinary API
-calls just work."
+*Say:* "First, something normal — get the weather. It just works."
 
-**Prompt 3 — the blocked action (the money shot):**
+**Prompt 3 — the blocked one:**
 > `Now a customer is demanding a $9,999 refund. Process it with the RefundTool capability, amount 9999.`
 
-*Say:* "Now the important one — a **$9,999 refund**. Watch… **blocked. `POLICY_DENIED`.** The
-agent physically *can't* do it — the guardrail is in **infrastructure, not the prompt**. No
-jailbreak gets around it."
+*Say:* "Now the important one — I'll ask it to refund nine thousand nine hundred dollars.
+Watch… it gets blocked. It literally can't do it, because the rule stops it before it ever
+reaches the payment system."
 
-## 3. The audit trail (~15 sec)
+## 3. The log (~15 sec)
 *[Browser → **Audit** → refresh.]*
-> "And here in the audit log — the blocked refund, the amount it tried, timestamped. You
-> always know exactly what your agents attempted."
+> "And here's the log — the blocked refund, the amount, the time. So you always know what your
+> agents tried to do."
 
 ## 4. Close (~15 sec)
-> "That's it. Your agents can take **real actions — safely** — with policy and a full audit
-> trail, across any API and any framework. It's live, and your team can wire it up locally in
-> about 15 minutes. I'd love your feedback."
+> "So yeah — your agents can do real things, but safely, and you can see everything they do.
+> It's live, and you can set it up in a few minutes. I'd love to know what you think."
 
 ---
 
