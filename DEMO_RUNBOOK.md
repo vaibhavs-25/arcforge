@@ -8,24 +8,24 @@ allowed, a $9,999 refund blocked, and the attempt in the audit log.
 
 ## 🗺 The high-level picture (explain this first)
 
-**The problem:** AI agents are moving from *answering* questions to *taking actions* —
-calling APIs, moving money, changing data. The hard part isn't building the agent; it's
-letting it act **without a safety net**. A jailbroken or buggy agent can refund $10,000,
-delete a record, or spam customers — and with plain tool-calling there's **no checkpoint**
-between "the model decided" and "the API executed."
+**The problem:** AI agents are starting to *do* things now, not just answer questions — call
+APIs, make payments, change data. Building the agent is the easy part; the hard part is
+letting it act without it going wrong. A buggy or tricked agent could refund $10,000, delete
+a record, or spam your customers — and normally nothing is checking the agent between the
+moment it *decides* to do something and the moment it actually *happens*.
 
-**CapabilityOS is that checkpoint.** It's a governance layer that sits between any AI agent
-and any API. It works in two phases:
+**CapabilityOS adds that check.** It sits between any AI agent and any API, and works in two
+steps:
 
-1. **Register once** — you hand it an API's OpenAPI spec; it compiles every endpoint into a
-   governed tool in a central registry.
-2. **Govern every call** — when an agent invokes a tool, the request passes through
-   **authenticate → policy check → rate-limit → circuit-breaker → audit** *before* it ever
-   reaches the real API. Policies are rules on the actual call ("deny refunds over $500"),
-   with allow / deny / require-human-approval.
+1. **Connect an API once** — you give it the API's spec, and every endpoint becomes a tool
+   your agents can use.
+2. **Check every action** — before the agent's call reaches the real API, CapabilityOS asks:
+   is this agent allowed? does it break a rule? is it going too fast? — and it logs everything.
+   Rules are simple, like *"block refunds over $500,"* and can **allow**, **block**, or **ask
+   a human to approve**.
 
-The boundary lives in **infrastructure, not the prompt** — so no clever wording gets around
-it, and every action is permanently logged.
+The key part: the rules live in the *system*, not in the agent's instructions — so even a
+jailbroken agent can't talk its way around them, and you get a record of everything it tried.
 
 ```mermaid
 flowchart TB
