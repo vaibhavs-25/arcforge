@@ -33,16 +33,18 @@ Set three environment variables:
 
 ## Register with Claude Code
 
+Runs straight from npm — no clone, no file path:
+
 ```bash
 claude mcp add capabilityos \
   -e CAPABILITYOS_API_URL="https://xxxx.execute-api.us-east-1.amazonaws.com/v1" \
   -e CAPABILITYOS_GATEWAY_KEY="<gateway-key>" \
   -e CAPABILITYOS_PROVIDER_KEY="<provider-key>" \
-  -- node ./mcp-bridge/capabilityos-mcp.mjs
+  -- npx -y capabilityos-mcp
 ```
 
 Restart Claude Code, then just ask: *"list my CapabilityOS capabilities and invoke get_post_by_id with postId 5."*
 
 ## Requirements
 
-Node.js ≥ 22 (uses the built-in `fetch`). No npm install needed.
+Node.js ≥ 22 (uses the built-in `fetch`). `npx` fetches it automatically — no install step.

@@ -1,0 +1,33 @@
+{
+  "name": "capabilityos-mcp",
+  "version": "0.1.0",
+  "description": "MCP bridge for CapabilityOS — connect any MCP-compatible AI agent (Claude, Cursor, …) to the CapabilityOS governance layer: discover, register, and invoke governed API capabilities.",
+  "type": "module",
+  "bin": {
+    "capabilityos-mcp": "capabilityos-mcp.mjs"
+  },
+  "files": [
+    "capabilityos-mcp.mjs",
+    "README.md",
+    "SETUP.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "agent-governance",
+    "capabilityos",
+    "llm-tools"
+  ],
+  "license": "MIT",
+  "author": "Vaibhav Sobti",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vaibhavs-25/capabilityOs.git",
+    "directory": "mcp-bridge"
+  },
+  "homepage": "https://github.com/vaibhavs-25/capabilityOs/tree/master/mcp-bridge#readme"
+}

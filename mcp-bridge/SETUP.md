@@ -36,14 +36,14 @@ Copy the `apiKey` — that's your `CAPABILITYOS_PROVIDER_KEY`.
 
 ## Step 3 — Register the bridge with your MCP client
 
-Grab the bridge file (`mcp-bridge/capabilityos-mcp.mjs`) from this repo, then:
+No download needed — it runs straight from npm via `npx`:
 
 ```bash
 claude mcp add capabilityos \
   -e CAPABILITYOS_API_URL="https://so3qam3a46.execute-api.us-east-1.amazonaws.com/v1" \
   -e CAPABILITYOS_GATEWAY_KEY="<gateway-key-from-owner>" \
   -e CAPABILITYOS_PROVIDER_KEY="<your-key-from-step-1>" \
-  -- node /absolute/path/to/mcp-bridge/capabilityos-mcp.mjs
+  -- npx -y capabilityos-mcp
 ```
 
 For **Claude Desktop / Cursor**, add the equivalent to your MCP config JSON:
@@ -51,8 +51,8 @@ For **Claude Desktop / Cursor**, add the equivalent to your MCP config JSON:
 {
   "mcpServers": {
     "capabilityos": {
-      "command": "node",
-      "args": ["/absolute/path/to/mcp-bridge/capabilityos-mcp.mjs"],
+      "command": "npx",
+      "args": ["-y", "capabilityos-mcp"],
       "env": {
         "CAPABILITYOS_API_URL": "https://so3qam3a46.execute-api.us-east-1.amazonaws.com/v1",
         "CAPABILITYOS_GATEWAY_KEY": "<gateway-key-from-owner>",
