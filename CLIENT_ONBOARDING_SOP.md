@@ -24,8 +24,7 @@ or any MCP-compatible client). No new app to learn.
 | You need | Details |
 |---|---|
 | An MCP-compatible AI client | Claude Code, Claude Desktop, or Cursor |
-| Node.js 22 or newer | Check with `node --version` |
-| The bridge file | `capabilityos-mcp.mjs` (provided with this guide) |
+| Node.js 22 or newer | Check with `node --version` (`npx` fetches the rest) |
 | Your access key | The shared access key, provided by us privately |
 
 ---
@@ -63,14 +62,14 @@ You'll get back:
 ## Step 3 — Connect the bridge to your AI client
 
 ### Claude Code
-Run this in your terminal (fill in the two keys and the path to the bridge file):
+Run this in your terminal (just fill in the two keys) — `npx` fetches the bridge automatically:
 
 ```bash
 claude mcp add capabilityos \
   -e CAPABILITYOS_API_URL="https://so3qam3a46.execute-api.us-east-1.amazonaws.com/v1" \
   -e CAPABILITYOS_GATEWAY_KEY="<access-key-from-us>" \
   -e CAPABILITYOS_PROVIDER_KEY="<your-key-from-step-1>" \
-  -- node /full/path/to/capabilityos-mcp.mjs
+  -- npx -y capabilityos-mcp
 ```
 
 ### Claude Desktop or Cursor
@@ -80,8 +79,8 @@ Add this to your MCP configuration file:
 {
   "mcpServers": {
     "capabilityos": {
-      "command": "node",
-      "args": ["/full/path/to/capabilityos-mcp.mjs"],
+      "command": "npx",
+      "args": ["-y", "capabilityos-mcp"],
       "env": {
         "CAPABILITYOS_API_URL": "https://so3qam3a46.execute-api.us-east-1.amazonaws.com/v1",
         "CAPABILITYOS_GATEWAY_KEY": "<access-key-from-us>",
