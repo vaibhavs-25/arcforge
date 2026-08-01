@@ -31,14 +31,15 @@ const API_URL = (process.env.CAPABILITYOS_API_URL ?? '').replace(/\/$/, '');
 const GATEWAY_KEY = process.env.CAPABILITYOS_GATEWAY_KEY ?? '';
 const PROVIDER_KEY = process.env.CAPABILITYOS_PROVIDER_KEY ?? '';
 
-const SERVER_INFO = { name: 'capabilityos-bridge', version: '0.1.0' };
+const SERVER_INFO = { name: 'capabilityos-bridge', version: '0.1.1' };
 
 // ── HTTP helper ────────────────────────────────────────────────────────────
-async function apiCall(method, path, body) {
+async function apiCall(method, path, body, extraHeaders) {
   if (!API_URL) throw new Error('CAPABILITYOS_API_URL is not set');
   const headers = { 'Content-Type': 'application/json' };
   if (GATEWAY_KEY) headers['X-Api-Key'] = GATEWAY_KEY;
   if (PROVIDER_KEY) headers['Authorization'] = `ApiKey ${PROVIDER_KEY}`;
+  if (extraHeaders) Object.assign(headers, extraHeaders);
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers,
@@ -141,6 +142,12 @@ const TOOLS = [
         capability_id: { type: 'string' },
         parameters: { type: 'object', description: 'Input parameters matching the capability input schema.' },
         agentId: { type: 'string', description: 'Optional agent identifier used for policy scoping.' },
+        auth_token: {
+          type: 'string',
+          description:
+            'Optional credential for the TARGET API (not CapabilityOS). Forwarded securely to the ' +
+            'upstream as its Authorization header — e.g. "Bearer sk_test_..." for Stripe. Omit for public APIs.',
+        },
       },
       required: ['capability_id', 'parameters'],
     },
@@ -220,10 +227,16 @@ async function runTool(name, args) {
     }
 
     case 'invoke_capability': {
+      // Target-API credential resolution order: explicit per-call arg, else a
+      // credential configured on the bridge itself (CAPABILITYOS_TARGET_AUTH).
+      // The env path lets an operator hold the downstream secret in config so
+      // the agent never sees or handles it.
+      const targetAuth = args.auth_token || process.env.CAPABILITYOS_TARGET_AUTH || '';
+      const extraHeaders = targetAuth ? { 'X-Auth-Target': targetAuth } : undefined;
       const { status, data } = await apiCall('POST', `/v1/invoke/${encodeURIComponent(args.capability_id)}`, {
         parameters: args.parameters ?? {},
         ...(args.agentId ? { agentId: args.agentId } : {}),
-      });
+      }, extraHeaders);
       if (status === 200) return ok({ governance: 'allowed', result: data.result, latency_ms: data.latency_ms });
       // Surface governance decisions verbatim so the agent understands *why*.
       return ok({

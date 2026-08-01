@@ -45,6 +45,9 @@ export function getSql(config?: DbConfig): postgres.Sql {
   const password = config?.password ?? process.env['DB_PASSWORD'] ?? '';
 
   const isLocalhost = host === 'localhost' || host === '127.0.0.1';
+  // Cloud SQL on Cloud Run connects over a Unix socket (host = /cloudsql/…);
+  // sockets don't use TLS. Only require SSL for real TCP hosts.
+  const isSocket = host.startsWith('/');
 
   _sql = postgres({
     host,
@@ -52,7 +55,7 @@ export function getSql(config?: DbConfig): postgres.Sql {
     database,
     username,
     password,
-    ssl: isLocalhost ? false : 'require',
+    ssl: isLocalhost || isSocket ? false : 'require',
     // Connection pool — capped low for Lambda (shared nothing per container)
     max: 5,
     // Release idle connections after 20 s so the pool doesn't hold DB slots

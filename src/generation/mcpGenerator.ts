@@ -7,7 +7,7 @@ import type { Context } from 'aws-lambda';
 import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { createLogger } from '../common/logger.js';
 import { RiskLevel } from '../common/constants.js';
-import type { ParsedSpec, EndpointDefinition, ParameterDefinition } from './parser.js';
+import type { ParsedSpec, EndpointDefinition, ParameterDefinition, RequestBodyDefinition } from './parser.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -134,6 +134,31 @@ const BASE_URL = "${escapeStr(baseUrl)}";
 
 export const TOOLS = ${JSON.stringify(tools, null, 2)};
 
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/**
+ * Encode a plain object as application/x-www-form-urlencoded, using bracket
+ * notation for nested objects/arrays (the convention Stripe, Twilio, etc. use:
+ * e.g. metadata[order_id]=42, payment_method_types[0]=card).
+ */
+function encodeFormBody(data) {
+  const params = new URLSearchParams();
+  const append = (key, value) => {
+    if (value === undefined || value === null) return;
+    if (Array.isArray(value)) {
+      value.forEach((v, i) => append(\`\${key}[\${i}]\`, v));
+    } else if (typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) append(\`\${key}[\${k}]\`, v);
+    } else {
+      params.append(key, String(value));
+    }
+  };
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [k, v] of Object.entries(data)) append(k, v);
+  }
+  return params.toString();
+}
+
 // ── Tool Executor ───────────────────────────────────────────────────────────
 
 /**
@@ -152,7 +177,7 @@ export async function executeTool(toolName, input, headers = {}) {
   // Build request
   let url = \`\${BASE_URL}\${tool.path}\`;
   const queryParams = new URLSearchParams();
-  const requestHeaders = { ...headers, 'Content-Type': 'application/json' };
+  const requestHeaders = { ...headers };
   let body = undefined;
 
   // Map security schemes to environment variables (Requirement 5.3)
@@ -201,9 +226,16 @@ export async function executeTool(toolName, input, headers = {}) {
     }
   }
 
-  // Build request body
+  // Build request body — encode for the content type the upstream expects.
   if (tool.hasRequestBody) {
-    body = JSON.stringify(input._body ?? input);
+    const bodyData = input._body ?? input;
+    const requestContentType = tool.requestContentType || 'application/json';
+    if (requestContentType.includes('x-www-form-urlencoded')) {
+      body = encodeFormBody(bodyData);
+    } else {
+      body = JSON.stringify(bodyData);
+    }
+    requestHeaders['Content-Type'] = requestContentType;
   }
 
   const queryStr = queryParams.toString();
@@ -242,6 +274,9 @@ export interface ToolDefinition {
   method: string;
   parameters: ParameterDefinition[];
   hasRequestBody: boolean;
+  /** Content type the upstream expects for the request body (e.g. application/json,
+   *  application/x-www-form-urlencoded). Undefined when there is no request body. */
+  requestContentType?: string;
   inputSchema: Record<string, unknown>;
   security: Record<string, string[]>[];
   /** Heuristic risk classification: 'low' | 'medium' | 'high' */
@@ -339,11 +374,34 @@ export function generateToolDefinition(
     method: endpoint.method,
     parameters: endpoint.parameters,
     hasRequestBody: !!endpoint.requestBody,
+    requestContentType: pickRequestContentType(endpoint.requestBody),
     inputSchema,
     security: endpoint.security,
     risk_level,
     requires_approval,
   };
+}
+
+/**
+ * Choose the content type the upstream expects for the request body.
+ *
+ * Many real-world APIs (Stripe, Twilio, SendGrid, most OAuth token endpoints)
+ * accept ONLY `application/x-www-form-urlencoded`, not JSON. We surface the
+ * declared content type so the execution proxy can encode the body correctly.
+ * Preference order: JSON → form-urlencoded → multipart → whatever is declared.
+ */
+export function pickRequestContentType(
+  requestBody?: RequestBodyDefinition,
+): string | undefined {
+  if (!requestBody) return undefined;
+  const types = Object.keys(requestBody.content ?? {});
+  if (types.length === 0) return undefined;
+  if (types.includes('application/json')) return 'application/json';
+  const form = types.find((t) => t.includes('x-www-form-urlencoded'));
+  if (form) return form;
+  const multipart = types.find((t) => t.includes('multipart/form-data'));
+  if (multipart) return multipart;
+  return types[0];
 }
 
 /**
@@ -383,12 +441,15 @@ function buildInputSchema(endpoint: EndpointDefinition): Record<string, unknown>
     }
   }
 
-  // Add request body schema
+  // Add request body schema. Read whichever content type the endpoint declares
+  // (JSON, form-urlencoded, multipart) — not only application/json — so bodies
+  // for form-encoded APIs like Stripe still surface in the tool input schema.
   if (endpoint.requestBody) {
-    const jsonContent = endpoint.requestBody.content['application/json'];
-    if (jsonContent?.schema) {
+    const contentType = pickRequestContentType(endpoint.requestBody);
+    const bodyContent = contentType ? endpoint.requestBody.content[contentType] : undefined;
+    if (bodyContent?.schema) {
       properties['_body'] = {
-        ...jsonContent.schema,
+        ...bodyContent.schema,
         description: endpoint.requestBody.description ?? 'Request body',
       };
       if (endpoint.requestBody.required) {

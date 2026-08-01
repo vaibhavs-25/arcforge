@@ -14,7 +14,7 @@ import { EventBridgeConstants } from '../common/constants.js';
 import { createCapability } from '../registry/repository.js';
 import { createVersion, getLatestActiveVersion } from '../registry/versionRepository.js';
 import type { ParsedSpec } from './parser.js';
-import { generateToolDefinition, ToolDefinition } from './mcpGenerator.js';
+import { generateToolDefinition, pickRequestContentType, ToolDefinition } from './mcpGenerator.js';
 import { z } from 'zod';
 import { publishGenerationSuccessMetric } from '../common/metrics.js';
 
@@ -194,6 +194,7 @@ export async function handler(
       const outputSchema = (successResponse?.content?.['application/json']?.schema as Record<string, unknown>) ?? { type: 'object' };
 
       const baseUrl = parsedSpec.servers[0]?.url ?? '/';
+      const requestContentType = pickRequestContentType(endpoint.requestBody);
       const invocationMethod = {
         type: 'http',
         method: endpoint.method,
@@ -202,6 +203,7 @@ export async function handler(
         security: endpoint.security,
         parameters: endpoint.parameters,
         hasRequestBody: !!endpoint.requestBody,
+        ...(requestContentType ? { requestContentType } : {}),
       };
 
       // Check if capability already exists

@@ -1,6 +1,6 @@
 {
   "name": "capabilityos-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP bridge for CapabilityOS — connect any MCP-compatible AI agent (Claude, Cursor, …) to the CapabilityOS governance layer: discover, register, and invoke governed API capabilities.",
   "type": "module",
   "bin": {

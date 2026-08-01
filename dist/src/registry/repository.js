@@ -151,6 +151,12 @@ export async function searchCapabilitiesDb(sql, filters, page = 1, pageSize = 20
         values.push(filters.maintenanceStatus);
         conditions.push(`maintenance_status = $${values.length}`);
     }
+    else {
+        // Hide retired (soft-deleted) capabilities from the default catalog listing.
+        // Callers can still target them explicitly with ?status=retired.
+        values.push('retired');
+        conditions.push(`maintenance_status <> $${values.length}`);
+    }
     if (filters.minReliability !== undefined) {
         values.push(filters.minReliability);
         conditions.push(`reliability_score >= $${values.length}`);

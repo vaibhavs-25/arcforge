@@ -218,9 +218,12 @@ export async function handler(event) {
         // Construct path & query parameters
         let urlPath = invocationMethod.path || '/';
         const queryParams = new URLSearchParams();
-        const headers = {
-            'Content-Type': 'application/json',
-        };
+        const headers = {};
+        // Content type the upstream expects for the request body. Defaults to JSON,
+        // but form-encoded APIs (Stripe, Twilio, SendGrid, OAuth token endpoints)
+        // declare application/x-www-form-urlencoded — honoring it is what lets those
+        // APIs be governed through the proxy instead of rejecting our JSON body.
+        const requestContentType = invocationMethod.requestContentType ?? 'application/json';
         // Forward ONLY explicit target-auth headers to the upstream. Platform
         // credentials — the CapabilityOS `Authorization` key and the API Gateway
         // `X-Api-Key` — must never be forwarded to a third-party API: doing so
@@ -264,7 +267,11 @@ export async function handler(event) {
                     }
                 }
             }
-            requestBody = JSON.stringify(bodyData);
+            requestBody = requestContentType.includes('x-www-form-urlencoded')
+                ? encodeFormBody(bodyData)
+                : JSON.stringify(bodyData);
+            // Only set Content-Type when we actually send a body.
+            headers['Content-Type'] = requestContentType;
         }
         const queryStr = queryParams.toString();
         const fullUrl = `${invocationMethod.baseUrl}${urlPath}${queryStr ? '?' + queryStr : ''}`;
@@ -415,6 +422,36 @@ export async function handler(event) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+/**
+ * Encode a plain object as application/x-www-form-urlencoded, using bracket
+ * notation for nested objects/arrays — the convention form-encoded APIs like
+ * Stripe and Twilio expect (e.g. `metadata[order_id]=42`,
+ * `payment_method_types[0]=card`).
+ */
+function encodeFormBody(data) {
+    const params = new URLSearchParams();
+    const append = (key, value) => {
+        if (value === undefined || value === null)
+            return;
+        if (Array.isArray(value)) {
+            value.forEach((v, i) => append(`${key}[${i}]`, v));
+        }
+        else if (typeof value === 'object') {
+            for (const [k, v] of Object.entries(value)) {
+                append(`${key}[${k}]`, v);
+            }
+        }
+        else {
+            params.append(key, String(value));
+        }
+    };
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+        for (const [k, v] of Object.entries(data)) {
+            append(k, v);
+        }
+    }
+    return params.toString();
+}
 function parseJsonBody(body) {
     if (!body) {
         throw new ValidationError('Request body is required');

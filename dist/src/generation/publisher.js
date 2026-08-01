@@ -11,7 +11,7 @@ import { publishLifecycleEvent } from '../common/events.js';
 import { EventBridgeConstants } from '../common/constants.js';
 import { createCapability } from '../registry/repository.js';
 import { createVersion, getLatestActiveVersion } from '../registry/versionRepository.js';
-import { generateToolDefinition } from './mcpGenerator.js';
+import { generateToolDefinition, pickRequestContentType } from './mcpGenerator.js';
 import { z } from 'zod';
 import { publishGenerationSuccessMetric } from '../common/metrics.js';
 // Zod schema for validating Tool_Definition against MCP standards
@@ -156,6 +156,7 @@ export async function handler(event, context) {
             const successResponse = endpoint.responses['200'] || endpoint.responses['201'] || Object.values(endpoint.responses)[0];
             const outputSchema = successResponse?.content?.['application/json']?.schema ?? { type: 'object' };
             const baseUrl = parsedSpec.servers[0]?.url ?? '/';
+            const requestContentType = pickRequestContentType(endpoint.requestBody);
             const invocationMethod = {
                 type: 'http',
                 method: endpoint.method,
@@ -164,6 +165,7 @@ export async function handler(event, context) {
                 security: endpoint.security,
                 parameters: endpoint.parameters,
                 hasRequestBody: !!endpoint.requestBody,
+                ...(requestContentType ? { requestContentType } : {}),
             };
             // Check if capability already exists
             const existing = await tx `

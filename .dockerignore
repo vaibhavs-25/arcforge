@@ -1,0 +1,10 @@
+node_modules
+dist
+web
+cdk.out
+tests
+.git
+*.md
+*.pdf
+infrastructure
+.env*
