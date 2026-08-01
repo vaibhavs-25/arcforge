@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Arcforge — Architecture</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #141822; --panel-2: #0e1119; --border: #232a38;
+    --text: #e6e9ef; --muted: #8b93a7; --accent: #5b8cff; --green: #3fb984; --red: #ef5b6b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  .diagram {
+    background: radial-gradient(1100px 500px at 50% -10%, rgba(91,140,255,.10), transparent 60%), var(--bg);
+    color: var(--text); font-family: var(--sans); padding: 48px 40px 40px; min-height: 100vh;
+  }
+  .head { text-align: center; max-width: 820px; margin: 0 auto 34px; }
+  .brand { font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  .head h1 { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.08; letter-spacing: -0.02em; margin: 8px 0; text-wrap: balance; }
+  .head p { color: var(--muted); font-size: 15px; margin: 0; }
+  .flow { display: grid; grid-template-columns: 1fr auto 2.4fr auto 1fr; align-items: stretch; gap: 14px; max-width: 1180px; margin: 0 auto; }
+  @media (max-width: 900px) { .flow { grid-template-columns: 1fr; } .arrow { display: none; } }
+  .col-label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; font-weight: 700; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+  .card.edge { display: flex; flex-direction: column; justify-content: center; height: 100%; }
+  .item { font-family: var(--mono); font-size: 13px; padding: 7px 0; color: var(--text); }
+  .item + .item { border-top: 1px solid var(--border); }
+  .sub { color: var(--muted); font-size: 12.5px; margin-top: 12px; }
+  .core { border-color: var(--accent); background: linear-gradient(180deg, rgba(91,140,255,.07), rgba(91,140,255,.015)); }
+  .core .col-label { color: var(--accent); }
+  .lane { background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px; padding: 14px; }
+  .lane + .lane { margin-top: 12px; }
+  .lane h3 { margin: 0 0 10px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .lane h3 b { color: var(--text); }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .step { font-size: 12.5px; font-weight: 600; background: #10141d; border: 1px solid var(--border); color: var(--text); padding: 6px 11px; border-radius: 8px; white-space: nowrap; }
+  .step.reg { border-color: var(--accent); color: var(--accent); }
+  .sep { color: var(--muted); font-weight: 700; }
+  .decision { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .out { border-radius: 10px; padding: 11px 13px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); }
+  .out .k { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; display: block; margin-bottom: 3px; }
+  .out.ok { background: rgba(63,185,132,.10); border-color: rgba(63,185,132,.4); color: var(--green); }
+  .out.no { background: rgba(239,91,107,.10); border-color: rgba(239,91,107,.4); color: var(--red); }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 22px; font-weight: 700; }
+  .foot { max-width: 1180px; margin: 26px auto 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .host { font-size: 12.5px; color: var(--muted); } .host b { color: var(--text); }
+  .example { font-family: var(--mono); font-size: 12.5px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+  .example .g { color: var(--green); } .example .r { color: var(--red); }
+</style>
+</head>
+<body>
+<div class="diagram">
+  <div class="head">
+    <div class="brand">Arcforge</div>
+    <h1>Agents forge their own tools &mdash; and every call is governed</h1>
+    <p>Any API becomes a governed tool, and every action is authenticated, policy-checked, and audited &mdash; the arc won&rsquo;t close unless policy clears.</p>
+  </div>
+  <div class="flow">
+    <div>
+      <div class="col-label">AI Agents</div>
+      <div class="card edge">
+        <div class="item">Claude</div>
+        <div class="item">Cursor</div>
+        <div class="item">Custom agents</div>
+        <div class="item">Web console</div>
+        <div class="sub">Never call third-party APIs directly.</div>
+      </div>
+    </div>
+    <div class="arrow">&rarr;</div>
+    <div>
+      <div class="col-label">Arcforge</div>
+      <div class="card core">
+        <div class="lane">
+          <h3>Forge &mdash; <b>generation pipeline &amp; registry</b></h3>
+          <div class="chain">
+            <span class="step">OpenAPI spec</span><span class="sep">&rarr;</span>
+            <span class="step">Parse</span><span class="sep">&rarr;</span>
+            <span class="step">Generate MCP tool</span><span class="sep">&rarr;</span>
+            <span class="step">Classify risk</span><span class="sep">&rarr;</span>
+            <span class="step">Version</span><span class="sep">&rarr;</span>
+            <span class="step reg">Publish to registry</span>
+          </div>
+          <div class="sub">The agent&rsquo;s own generation pipeline turns any API into an MCP tool and publishes it to the capability registry &mdash; versioned, discoverable, and governed. No code deployed.</div>
+        </div>
+        <div class="lane">
+          <h3>Arc &mdash; <b>every call is governed</b></h3>
+          <div class="chain">
+            <span class="step">Authenticate</span><span class="sep">&rarr;</span>
+            <span class="step">Policy</span><span class="sep">&rarr;</span>
+            <span class="step">Rate limit</span><span class="sep">&rarr;</span>
+            <span class="step">Circuit breaker</span><span class="sep">&rarr;</span>
+            <span class="step">Audit</span>
+          </div>
+          <div class="decision">
+            <div class="out ok"><span class="k">Allowed</span>Forward to the API</div>
+            <div class="out no"><span class="k">Denied</span>Stopped before it leaves</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">&rarr;</div>
+    <div>
+      <div class="col-label">External APIs</div>
+      <div class="card edge">
+        <div class="item">Stripe</div>
+        <div class="item">Twilio</div>
+        <div class="item">Any REST API</div>
+        <div class="sub">Credentials injected by the platform &mdash; the agent never sees a key.</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -96,3 +96,60 @@ pre {
 .note { font-size: 13px; color: var(--muted); }
 .error { color: var(--danger); font-size: 14px; }
 .success { color: var(--accent-2); font-size: 14px; }
+
+/* --- Agent Console --- */
+.agent-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 760px) { .agent-grid { grid-template-columns: 1fr; } }
+
+.step {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  animation: stepIn .18s ease-out;
+}
+@keyframes stepIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.step-ico { flex: 0 0 auto; font-size: 15px; line-height: 1.4; }
+.step.narrate { color: var(--text); border-left-color: var(--accent); }
+.step.tool { color: var(--muted); border-left-color: var(--accent); }
+.step.result.ok { border-left-color: var(--accent-2); }
+.step.result.blocked { border-left-color: var(--danger); background: rgba(239,91,107,.06); }
+.step.result.err { border-left-color: var(--warn); }
+
+.audit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.audit-row:last-child { border-bottom: 0; }
+
+/* Registered-capability card (the "it built + registered a tool" reveal) */
+.cap-card {
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(91,140,255,.08), rgba(91,140,255,.02));
+  padding: 16px;
+  margin-bottom: 12px;
+  animation: stepIn .2s ease-out;
+}
+.cap-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.cap-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 10px; }
+.cap-row { display: flex; gap: 10px; font-size: 13px; margin: 4px 0; align-items: baseline; }
+.cap-k { flex: 0 0 72px; color: var(--muted); }
+.cap-v { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.chip { display: inline-block; background: #0e1119; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; margin-right: 6px; font-size: 12px; }
+.cap-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--accent-2); }

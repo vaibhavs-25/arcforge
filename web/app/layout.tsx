@@ -3,8 +3,8 @@ import type { Metadata } from 'next';
 import { getSession } from '@/lib/session';
 
 export const metadata: Metadata = {
-  title: 'CapabilityOS Console',
-  description: 'Register and manage governed capabilities for your AI agents.',
+  title: 'Arcforge Console',
+  description: 'Forge any API into a governed tool for your AI agents — every call authenticated, policy-checked, and audited.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -14,7 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <header className="nav">
           <div className="inner">
-            <a className="brand" href="/">CapabilityOS</a>
+            <a className="brand" href="/">Arcforge</a>
             <nav>
               {session ? (
                 <>
