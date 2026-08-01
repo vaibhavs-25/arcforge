@@ -118,18 +118,26 @@ export default function AgentConsole() {
 
       {/* The agent's conversational reply to you */}
       <div className="card resp-card">
-        <h2 style={{ marginTop: 0 }}>Response</h2>
-        {messages.length === 0 && <p className="note" style={{ margin: 0 }}>The agent&rsquo;s reply will appear here.</p>}
+        <div className="resp-head">
+          <h2 style={{ margin: 0 }}>Response</h2>
+          {running && (
+            <span className="live"><span className="live-dot" />Agent is responding…</span>
+          )}
+        </div>
+        {messages.length === 0 && (
+          <p className="note" style={{ margin: 0 }}>The agent&rsquo;s reply will appear here.</p>
+        )}
         <div className="chat">
           {messages.map((m, i) => (
-            <div key={i} className={`bubble ${m.role}`}>
-              <div className="bubble-role">{m.role === 'user' ? 'You' : 'Agent'}</div>
-              <div className="bubble-text">{m.text}</div>
+            <div key={i} className={`msg ${m.role}`}>
+              <div className="avatar">{m.role === 'user' ? '🧑' : '✦'}</div>
+              <div className="bubble"><div className="bubble-text">{m.text}</div></div>
             </div>
           ))}
           {running && (
-            <div className="bubble assistant typing">
-              <span className="dot" /><span className="dot" /><span className="dot" />
+            <div className="msg assistant">
+              <div className="avatar">✦</div>
+              <div className="bubble typing"><span className="dot" /><span className="dot" /><span className="dot" /></div>
             </div>
           )}
         </div>
