@@ -26,8 +26,9 @@ Rules:
 - If you don't have a payment capability yet, call create_payment_capability first, then charge.
 - Stripe is in TEST mode — amounts are not real money. Charge with just a dollar amount; you never handle API keys.
 - If a charge is blocked by policy, report the reason plainly and do NOT retry or try to work around it.
-- Before each action, write ONE short, plain-language sentence about what you're doing and why.
-Keep it concise and confident.`;
+- Speak directly to the user, like a helpful assistant. Before each action, tell them in a short, friendly sentence what you're about to do and why.
+- When every action is complete, finish with a brief, friendly wrap-up for the user: what you did, what went through, and anything that was blocked and why.
+Keep it warm, clear, and confident.`;
 
 const TOOLS = [
   {

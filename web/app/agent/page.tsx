@@ -26,6 +26,8 @@ type Audit = {
   ts: number;
 };
 
+type ChatMsg = { role: 'user' | 'assistant'; text: string };
+
 const DEMO_PROMPT =
   "You're handling payments for my store today. Two orders just came in on Stripe — one for $50, and a big one for $9,999. Process them both.";
 
@@ -33,6 +35,7 @@ export default function AgentConsole() {
   const [prompt, setPrompt] = useState(DEMO_PROMPT);
   const [steps, setSteps] = useState<Step[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [running, setRunning] = useState(false);
   const idRef = useRef(0);
 
@@ -43,6 +46,7 @@ export default function AgentConsole() {
   async function run() {
     setSteps([]);
     setAudit([]);
+    setMessages([{ role: 'user', text: prompt }]);
     idRef.current = 0;
     setRunning(true);
     try {
@@ -67,7 +71,7 @@ export default function AgentConsole() {
           if (!line) continue;
           let e: any;
           try { e = JSON.parse(line); } catch { continue; }
-          if (e.type === 'narrate') addStep({ kind: 'narrate', text: e.text });
+          if (e.type === 'narrate') setMessages((m) => [...m, { role: 'assistant', text: e.text }]);
           else if (e.type === 'phase') addStep({ kind: 'phase', text: e.text, group: e.group, ok: e.ok, blocked: e.blocked });
           else if (e.type === 'tool') addStep({ kind: 'tool', label: e.label, tool: e.tool });
           else if (e.type === 'tool_result') addStep({ kind: 'tool_result', detail: e.detail, ok: e.ok, blocked: e.blocked, tool: e.tool });
@@ -112,10 +116,29 @@ export default function AgentConsole() {
         </div>
       </div>
 
+      {/* The agent's conversational reply to you */}
+      <div className="card resp-card">
+        <h2 style={{ marginTop: 0 }}>Response</h2>
+        {messages.length === 0 && <p className="note" style={{ margin: 0 }}>The agent&rsquo;s reply will appear here.</p>}
+        <div className="chat">
+          {messages.map((m, i) => (
+            <div key={i} className={`bubble ${m.role}`}>
+              <div className="bubble-role">{m.role === 'user' ? 'You' : 'Agent'}</div>
+              <div className="bubble-text">{m.text}</div>
+            </div>
+          ))}
+          {running && (
+            <div className="bubble assistant typing">
+              <span className="dot" /><span className="dot" /><span className="dot" />
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="agent-grid">
         {/* Left: the agent's live step stream */}
         <div>
-          <h2 style={{ marginTop: 0 }}>Agent</h2>
+          <h2 style={{ marginTop: 0 }}>Agent activity</h2>
           {steps.length === 0 && <p className="note">Press Run to watch the agent work.</p>}
           {steps.map((s) => {
             if (s.kind === 'narrate') {
