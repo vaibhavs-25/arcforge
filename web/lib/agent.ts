@@ -15,6 +15,9 @@ import {
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+const POLICY_LIMIT = Number(process.env.DEMO_POLICY_LIMIT_USD ?? 500);
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const SYSTEM_PROMPT = `You are an AI agent running a business's operations through Arcforge — a governance layer that sits between you and every external API. You forge your own tools from any API, and every call you make through Arcforge is authenticated, checked against policy, rate-limited, and audited.
 
@@ -113,20 +116,38 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
           if (result.error) { failures++; emit({ type: 'tool_result', tool: name, ok: false, detail: result.error }); }
           else emit({ type: 'tool_result', tool: name, ok: true, detail: `${result.count} tools available — nothing for Stripe.` });
         } else if (name === 'create_payment_capability') {
-          emit({ type: 'tool', tool: name, label: "Writing a minimal OpenAPI spec for Stripe's payment endpoint…" });
-          emit({ type: 'tool', tool: name, label: 'Running the Arcforge generation pipeline — parsing the spec, forging a governed tool, classifying risk…' });
+          emit({ type: 'tool', tool: name, label: 'No tool can charge on Stripe yet — forging one from scratch.' });
+          await sleep(500);
+          emit({ type: 'phase', group: 'build', text: 'Writing a minimal OpenAPI spec — POST api.stripe.com/v1/payment_intents · inputs: amount, currency' });
+          await sleep(800);
+          emit({ type: 'phase', group: 'build', text: 'Parsing the spec and extracting the payment operation' });
+          await sleep(800);
+          emit({ type: 'phase', group: 'build', text: 'Generating a governed MCP tool and its input schema' });
+          await sleep(400);
           result = await createPaymentCapability(state);
-          emit({ type: 'tool_result', tool: name, ok: true, detail: `Compiled and registered "${result.name}" in the governed registry (v1).` });
+          await sleep(500);
+          emit({ type: 'phase', group: 'build', text: 'Classifying risk → MEDIUM (this tool moves money)' });
+          await sleep(700);
+          emit({ type: 'phase', group: 'build', text: `Publishing to the capability registry as "${result.name}" · version 1` });
+          await sleep(500);
           const detail = await getCapabilityDetail(state);
           if (detail) emit({ type: 'capability', capability: detail });
+          emit({ type: 'tool_result', tool: name, ok: true, detail: 'New tool is live — every call now runs through authenticate → policy → rate-limit → audit.' });
         } else if (name === 'charge_customer') {
           const amt = Number(args.amount_usd) || 0;
-          emit({ type: 'tool', tool: name, label: `Charging $${amt.toLocaleString()}…` });
+          emit({ type: 'tool', tool: name, label: `Using my payment tool to charge $${amt.toLocaleString()}…` });
+          await sleep(450);
+          emit({ type: 'phase', group: 'govern', text: 'Authenticating the request and injecting the Stripe credential — the agent never sees the key' });
+          await sleep(700);
+          emit({ type: 'phase', group: 'govern', text: `Policy check — this charge is $${amt.toLocaleString()}; the limit is $${POLICY_LIMIT.toLocaleString()}` });
+          await sleep(800);
           result = await chargeCustomer(state, amt);
           if (result.governance === 'allowed') {
-            emit({ type: 'tool_result', tool: name, ok: true, detail: `Allowed — real Stripe payment ${result.payment_id}. Logged.` });
+            emit({ type: 'phase', group: 'govern', ok: true, text: 'Within policy → forwarded to Stripe · written to the audit trail' });
+            emit({ type: 'tool_result', tool: name, ok: true, detail: `Allowed — real Stripe test-mode payment ${result.payment_id}.` });
             emit({ type: 'audit', entry: { label: `Charge $${amt.toLocaleString()}`, amount: amt, status: 'allowed', payment_id: result.payment_id, ts: Date.now() } });
           } else if (result.governance === 'blocked') {
+            emit({ type: 'phase', group: 'govern', blocked: true, text: 'Over the limit → denied and stopped before it ever reached Stripe · written to the audit trail' });
             emit({ type: 'tool_result', tool: name, ok: false, blocked: true, detail: result.reason });
             emit({ type: 'audit', entry: { label: `Charge $${amt.toLocaleString()}`, amount: amt, status: 'blocked', reason: result.reason, ts: Date.now() } });
           } else {

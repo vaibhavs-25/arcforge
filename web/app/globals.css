@@ -121,8 +121,29 @@ pre {
 }
 @keyframes stepIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .step-ico { flex: 0 0 auto; font-size: 15px; line-height: 1.4; }
-.step.narrate { color: var(--text); border-left-color: var(--accent); }
-.step.tool { color: var(--muted); border-left-color: var(--accent); }
+.step.narrate { color: var(--text); border-left-color: var(--accent); background: rgba(91,140,255,.05); }
+.step.tool { color: var(--text); border-left-color: var(--accent); font-weight: 600; }
+.think-label {
+  display: inline-block; font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--accent); font-weight: 700; margin-right: 8px; vertical-align: 1px;
+}
+
+/* Pipeline / governance sub-steps — indented under the action, appear one by one */
+.phase {
+  display: flex; gap: 9px; align-items: flex-start;
+  margin: 0 0 6px 24px;
+  padding: 8px 12px;
+  font-size: 13px; color: var(--muted);
+  border-left: 2px solid var(--border);
+  border-radius: 0 8px 8px 0;
+  background: rgba(255,255,255,.015);
+  animation: stepIn .18s ease-out;
+}
+.phase-ico { flex: 0 0 auto; font-size: 13px; line-height: 1.45; }
+.phase.build { border-left-color: var(--accent); }
+.phase.govern { border-left-color: var(--accent); }
+.phase.ok { border-left-color: var(--accent-2); color: var(--text); background: rgba(63,185,132,.06); }
+.phase.blocked { border-left-color: var(--danger); color: var(--text); background: rgba(239,91,107,.07); }
 .step.result.ok { border-left-color: var(--accent-2); }
 .step.result.blocked { border-left-color: var(--danger); background: rgba(239,91,107,.06); }
 .step.result.err { border-left-color: var(--warn); }

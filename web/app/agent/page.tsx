@@ -6,13 +6,14 @@ type Capability = { name: string; endpoint: string; method: string; inputs: stri
 
 type Step = {
   id: number;
-  kind: 'narrate' | 'tool' | 'tool_result' | 'capability';
+  kind: 'narrate' | 'tool' | 'tool_result' | 'capability' | 'phase';
   tool?: string;
   text?: string;
   label?: string;
   detail?: string;
   ok?: boolean;
   blocked?: boolean;
+  group?: 'build' | 'govern';
   capability?: Capability;
 };
 
@@ -67,6 +68,7 @@ export default function AgentConsole() {
           let e: any;
           try { e = JSON.parse(line); } catch { continue; }
           if (e.type === 'narrate') addStep({ kind: 'narrate', text: e.text });
+          else if (e.type === 'phase') addStep({ kind: 'phase', text: e.text, group: e.group, ok: e.ok, blocked: e.blocked });
           else if (e.type === 'tool') addStep({ kind: 'tool', label: e.label, tool: e.tool });
           else if (e.type === 'tool_result') addStep({ kind: 'tool_result', detail: e.detail, ok: e.ok, blocked: e.blocked, tool: e.tool });
           else if (e.type === 'capability') addStep({ kind: 'capability', capability: e.capability });
@@ -94,8 +96,9 @@ export default function AgentConsole() {
     <div>
       <h1>Agent Console</h1>
       <p className="muted">
-        An AI agent acting on real systems — governed by Arcforge. It forges its own tools and every
-        action is policy-checked and audited.
+        An AI agent acting on real systems — governed by Arcforge. Watch it think, forge its own tool
+        from scratch through the generation pipeline, then use it — with every call authenticated,
+        policy-checked, and audited.
       </p>
 
       <div className="card">
@@ -118,8 +121,8 @@ export default function AgentConsole() {
             if (s.kind === 'narrate') {
               return (
                 <div key={s.id} className="step narrate">
-                  <span className="step-ico">💬</span>
-                  <span>{s.text}</span>
+                  <span className="step-ico">💭</span>
+                  <span><span className="think-label">Thinking</span>{s.text}</span>
                 </div>
               );
             }
@@ -128,6 +131,16 @@ export default function AgentConsole() {
                 <div key={s.id} className="step tool">
                   <span className="step-ico">{iconFor(s.tool, s.kind)}</span>
                   <span>{s.label}</span>
+                </div>
+              );
+            }
+            if (s.kind === 'phase') {
+              const cls = s.blocked ? 'blocked' : s.ok ? 'ok' : s.group === 'govern' ? 'govern' : 'build';
+              const ico = s.blocked ? '🚫' : s.ok ? '✅' : s.group === 'govern' ? '🛡️' : '⚙️';
+              return (
+                <div key={s.id} className={`phase ${cls}`}>
+                  <span className="phase-ico">{ico}</span>
+                  <span>{s.text}</span>
                 </div>
               );
             }
