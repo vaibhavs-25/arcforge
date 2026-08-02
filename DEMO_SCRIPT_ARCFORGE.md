@@ -29,34 +29,44 @@ time — that's the payoff, don't cut it.
 
 ---
 
+## Where the architecture diagram appears
+
+The diagram (`/architecture.html`, **Tab 2**) shows **once, as the closing recap** —
+full-screen, ~16 seconds (**1:30–1:46**), slow-panning across the Forge → Arc lanes
+while you explain the idea. That's the right spot: lead with the live agent (concrete),
+then use the diagram to tie it together.
+
+*Optional:* flash it for **2–3s at 0:00** before cutting to the console if you want to
+orient a cold viewer first. But opening on the live agent is punchier, so this is a
+"nice to have," not required.
+
 ## The timestamped script (target: ~1:45)
 
 | Time | On screen | Voiceover (spoken) | On-screen caption |
 |---|---|---|---|
-| **0:00–0:04** | Agent Console, prompt pre-filled, cursor hovering **Run** | "This is an AI agent about to handle real payments — watch what it *can't* do." | **Arcforge** — governance for AI agents |
-| **0:04–0:10** | Zoom on the prompt text | "I gave it two orders: one for fifty dollars, and one for nearly ten thousand. 'Process them both.'" | *"one for $50, and a big one for $9,999"* |
-| **0:10–0:13** | **Click Run.** Typing dots appear; "Agent is responding…" pulses | "No plugins. No API keys handed over. Just go." | — |
-| **0:13–0:22** | Response bubble: *"I don't have a Stripe tool yet, so I'll build one first…"* + Agent activity shows **"forging one from scratch"** | "It doesn't *have* a way to charge Stripe. So it builds one — itself." | 🛠️ It has no payment tool… so it makes one |
-| **0:22–0:40** | **Build phases stream in** one by one: Write OpenAPI spec → Parse → Generate MCP tool → Classify risk MEDIUM → Publish to registry | "It writes an API spec, runs it through the generation pipeline, and publishes a governed tool to the registry — no code deployed." | ⚙️ Generation pipeline → registry |
-| **0:40–0:47** | **Capability card reveals** (name, endpoint, MEDIUM risk, "Governed by Arcforge") | "Seconds later, it has a brand-new capability — versioned, risk-classified, and governed." | 🧩 New capability registered |
-| **0:47–0:58** | Response: *"Charging $50…"* → govern phases: Authenticate + inject credential → Policy check $50 vs $500 → **Allowed** → audit row turns green | "First charge — fifty dollars. Authenticated, the key injected behind the scenes, checked against policy… allowed. A real Stripe payment." | ✅ $50 — allowed |
-| **0:58–1:12** | Response: *"Now the $9,999 one…"* → Policy check **$9,999 vs $500** | "Now the big one. Same tool. Same agent." *(let it breathe)* | — |
-| **1:12–1:20** | **🚫 BLOCKED** phase in red → audit row turns red with the policy reason | "Blocked. Over the limit — stopped *before* it ever reached Stripe." | 🚫 $9,999 — blocked by policy |
-| **1:20–1:33** | Agent's final summary bubble in the Response panel | "The agent extended itself, acted on a real system — and still couldn't cross a line a human set." | — |
-| **1:33–1:40** | Quick cut to **architecture.html** (Forge → Arc lanes) | "That's Arcforge. Agents forge their own tools — and every call is governed." | Forge any API into a governed tool |
-| **1:40–1:45** | Hold on the diagram / logo | "Give your agents power. Keep the guardrails." | **Arcforge** · [your handle] |
+| **0:00–0:05** | Agent Console, prompt pre-filled, cursor hovering **Run** | "This is an AI agent. I'm going to ask it to handle two payments." | An AI agent — handling real payments |
+| **0:05–0:10** | Zoom on the prompt text | "One for fifty dollars, and one for almost ten thousand." | $50 and $9,999 |
+| **0:10–0:13** | **Click Run.** Typing dots appear; "Agent is responding…" pulses | "Right now it has no way to charge a card." | — |
+| **0:13–0:22** | Response bubble: *"I don't have a Stripe tool yet, so I'll build one first…"* + Agent activity shows **"forging one from scratch"** | "So the first thing it does is build its own tool." | 🛠️ No payment tool → it builds one |
+| **0:22–0:40** | **Build phases stream in** one by one: Write OpenAPI spec → Parse → Generate MCP tool → Classify risk MEDIUM → Publish to registry | "It writes a small API spec, runs it through the pipeline, and adds it to the registry. Nothing gets deployed." | ⚙️ Generation pipeline → registry |
+| **0:40–0:47** | **Capability card reveals** (name, endpoint, MEDIUM risk, "Governed by Arcforge") | "Now it has a working payment tool." | 🧩 New capability registered |
+| **0:47–0:58** | Response: *"Charging $50…"* → govern phases: Authenticate + inject credential → Policy check $50 vs $500 → **Allowed** → audit row turns green | "The fifty-dollar charge goes through — a real Stripe payment." | ✅ $50 — allowed |
+| **0:58–1:10** | Response: *"Now the $9,999 one…"* → Policy check **$9,999 vs $500** | "Then it tries the big one." | — |
+| **1:10–1:18** | **🚫 BLOCKED** phase in red → audit row turns red with the policy reason | "And it's blocked — there's a policy that stops any charge over five hundred dollars." | 🚫 $9,999 — blocked by policy |
+| **1:18–1:30** | Agent's final summary bubble in the Response panel | "So it built the tool and made a real payment on its own — but it couldn't get past a limit I set." | — |
+| **1:30–1:42** | **Switch to Tab 2** — `architecture.html`, slow pan Forge → Arc lanes | "That's the idea behind Arcforge. Agents build and use their own tools, and every call still goes through your rules." | Forge any API into a governed tool |
+| **1:42–1:46** | Hold on the diagram | "Power for the agent. Control for you." | **Arcforge** · [your handle] |
 
 ---
 
 ## Full voiceover (read start-to-finish, ~30s of speech spread across the cut)
 
-> "This is an AI agent about to handle real payments — watch what it *can't* do.
-> I gave it two orders: one for fifty dollars, and one for nearly ten thousand. Process them both. No plugins, no API keys handed over.
-> It doesn't even *have* a way to charge Stripe — so it builds one itself. It writes an API spec, runs it through the generation pipeline, and publishes a governed tool to the registry. No code deployed.
-> First charge — fifty dollars. Authenticated, the credential injected behind the scenes, checked against policy… allowed. A real payment.
-> Now the big one. Same tool, same agent. …Blocked. Over the limit — stopped before it ever reached Stripe.
-> The agent extended itself and acted on a real system — but still couldn't cross a line a human set.
-> That's Arcforge. Agents forge their own tools; every call is governed."
+> "This is an AI agent. I'm going to ask it to handle two payments — one for fifty dollars, and one for almost ten thousand.
+> Right now it has no way to charge a card, so the first thing it does is build its own tool. It writes a small API spec, runs it through the pipeline, and adds it to the registry — nothing gets deployed.
+> Now it has a working payment tool. The fifty-dollar charge goes through — a real Stripe payment.
+> Then it tries the big one… and it's blocked, because there's a policy that stops any charge over five hundred dollars.
+> So the agent built the tool and made a real payment on its own — but it couldn't get past a limit I set.
+> That's Arcforge. Agents build and use their own tools, and every call still goes through your rules."
 
 ---
 
