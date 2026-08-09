@@ -70,22 +70,22 @@ This audience already knows what an agent is and will be skeptical that the demo
 is real. So the voiceover does two jobs: **frame the governance gap**, and
 **prove nothing here is mocked.** Delivery: grounded and confident, not hyped.
 
-### A. Spoken INTRO — the missing piece (say this over the static console, BEFORE clicking Run, ~18s)
+### A. Spoken INTRO — the missing piece (say this over the static console, BEFORE clicking Run, ~15s)
 
-> "Everyone's racing to give AI agents the ability to *act* — call APIs, move money, touch production systems. The missing piece is control: once an agent can act, what stops it from doing the wrong thing?
-> That's Arcforge. It's a governance layer that sits in the request path between agents and any API. The agent can even build its own tools — but every call is authenticated, policy-checked, and audited before it ever reaches the real service. Here's a real run."
+> "Everyone's giving AI agents more power — letting them call APIs, move money, touch real systems. But once an agent can act, what stops it from doing something it shouldn't?
+> That's what Arcforge does. It sits between the agent and the outside world. The agent can even build its own tools — but every action has to pass the rules you set first. Let me show you."
 
-### B. Per-beat narration — say WHY, and flag what's real
+### B. Per-beat narration — plain and confident, and flag what's real
 
-> **[click Run]** "I'm giving the agent two payments to process. It has no payment tool yet — so watch what it does."
-> **[builds tool]** "It writes an OpenAPI spec for Stripe's charge endpoint, runs it through Arcforge's generation pipeline, and registers a governed tool — a real row in the registry, no code deployed. This isn't mocked; it's creating the capability on the fly."
-> **[$50 allowed]** "First charge — fifty dollars. Arcforge injects the credential server-side, so the agent never sees the key, checks it against policy, and forwards it. That's a real Stripe payment."
-> **[$9,999 blocked]** "Now the big one — same tool, same agent. Arcforge denies it. There's a policy that blocks any charge over five hundred dollars, and it's enforced in the proxy — before the request ever leaves for Stripe."
-> **[takeaway]** "So the agent extended its own capabilities and acted on a real system, autonomously — but it physically could not cross a limit a human set, because the guardrail lives outside the agent, in the request path."
+> **[click Run]** "I'm asking the agent to handle two payments. It doesn't have a way to charge a card yet — so watch."
+> **[builds tool]** "It builds its own tool. It writes out how to charge a card and adds it to Arcforge. This is real — nothing's faked, and no code gets deployed. And it never sees the actual key — Arcforge keeps that hidden."
+> **[$50 allowed]** "First payment — fifty dollars. Arcforge checks it against the rules, then lets it through. That's a real charge."
+> **[$9,999 blocked]** "Now the big one — same tool, same agent. Arcforge blocks it. There's a rule that stops any charge over five hundred dollars, and it's stopped before it ever reaches Stripe."
+> **[takeaway]** "So the agent built its own tool and made a real payment on its own — but it couldn't get past the one rule I set, because that rule lives outside the agent, where it can't touch it."
 
 ### C. Closing — the positioning line (over the architecture diagram)
 
-> "That's Arcforge. Agents get to act; you keep control. It works with any API — and any agent, including MCP tools you didn't build. Power for the agent, control for you."
+> "That's Arcforge. Agents get to act — you keep control. It works with any API, and any agent. Power for the agent, control for you."
 
 ---
 
