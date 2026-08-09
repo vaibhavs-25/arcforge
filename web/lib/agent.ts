@@ -101,9 +101,16 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
     if (!msg) { emit({ type: 'error', message: 'No response from the model.' }); return; }
     messages.push(msg);
 
+    let saidThisTurn = false;
     if (msg.content && String(msg.content).trim()) {
       emit({ type: 'narrate', text: String(msg.content).trim() });
+      saidThisTurn = true;
     }
+    // Guarantee a conversational bubble for the key steps even if the model
+    // jumps straight to a tool call without saying anything.
+    const say = (text: string) => {
+      if (!saidThisTurn) { emit({ type: 'narrate', text }); saidThisTurn = true; }
+    };
 
     const toolCalls = msg.tool_calls || [];
     if (!toolCalls.length) { emit({ type: 'done' }); return; }
@@ -116,6 +123,8 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
 
       try {
         if (name === 'list_capabilities') {
+          say('Let me start by checking what tools I already have.');
+          await sleep(600);
           emit({ type: 'tool', tool: name, label: 'Checking what tools I have…' });
           await sleep(700);
           result = await listCapabilities();
@@ -123,6 +132,8 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
           else emit({ type: 'tool_result', tool: name, ok: true, detail: `${result.count} tools available — nothing for Stripe.` });
           await sleep(700);
         } else if (name === 'create_payment_capability') {
+          say("I don't have a tool to charge on Stripe yet, so I'll build one first.");
+          await sleep(600);
           emit({ type: 'tool', tool: name, label: 'No tool can charge on Stripe yet — forging one from scratch.' });
           await sleep(900);
           emit({ type: 'phase', group: 'build', text: 'Writing a minimal OpenAPI spec — POST api.stripe.com/v1/payment_intents · inputs: amount, currency' });
@@ -144,6 +155,8 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
           await sleep(900);
         } else if (name === 'charge_customer') {
           const amt = Number(args.amount_usd) || 0;
+          say(`Now I'll charge $${amt.toLocaleString()} using my payment tool.`);
+          await sleep(600);
           emit({ type: 'tool', tool: name, label: `Using my payment tool to charge $${amt.toLocaleString()}…` });
           await sleep(800);
           emit({ type: 'phase', group: 'govern', text: 'Authenticating the request and injecting the Stripe credential — the agent never sees the key' });

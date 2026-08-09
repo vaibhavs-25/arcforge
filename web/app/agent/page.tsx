@@ -112,7 +112,7 @@ export default function AgentConsole() {
           <button onClick={run} disabled={running}>
             {running ? 'Running…' : 'Run'}
           </button>
-          <span className="note">Model: Llama 3.3 70B · governed by Arcforge</span>
+          <span className="note">Governed by Arcforge</span>
         </div>
       </div>
 
