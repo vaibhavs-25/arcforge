@@ -100,9 +100,8 @@ export default function AgentConsole() {
     <div>
       <h1>Agent Console</h1>
       <p className="muted">
-        An AI agent acting on real systems — governed by Arcforge. Watch it think, forge its own tool
-        from scratch through the generation pipeline, then use it — with every call authenticated,
-        policy-checked, and audited.
+        Give an AI agent a real task. Watch it build its own tool to get it done, use it — and get
+        stopped the moment it tries to break a rule you set. That&rsquo;s Arcforge.
       </p>
 
       <div className="card">
@@ -146,8 +145,8 @@ export default function AgentConsole() {
       <div className="agent-grid">
         {/* Left: the agent's live step stream */}
         <div>
-          <h2 style={{ marginTop: 0 }}>Agent activity</h2>
-          {steps.length === 0 && <p className="note">Press Run to watch the agent work.</p>}
+          <h2 style={{ marginTop: 0 }}>What the agent is doing</h2>
+          {steps.length === 0 && <p className="note">Press Run to watch the agent work, step by step.</p>}
           {steps.map((s) => {
             if (s.kind === 'narrate') {
               return (
@@ -181,13 +180,13 @@ export default function AgentConsole() {
               return (
                 <div key={s.id} className="cap-card">
                   <div className="cap-head">
-                    <span>🧩 New capability registered</span>
+                    <span>🧩 New tool created</span>
                     <span className={`badge ${riskClass}`}>{c.risk.toUpperCase()} RISK</span>
                   </div>
                   <div className="cap-name">{c.name}</div>
-                  <div className="cap-row"><span className="cap-k">Endpoint</span><span className="cap-v">{c.method} {c.endpoint}</span></div>
-                  <div className="cap-row"><span className="cap-k">Inputs</span><span className="cap-v">{c.inputs.map((i) => <span key={i} className="chip">{i}</span>)}</span></div>
-                  <div className="cap-foot">Governed by Arcforge · auth → policy → rate-limit → audit</div>
+                  <div className="cap-row"><span className="cap-k">Does</span><span className="cap-v">Charges a card ({c.method} {c.endpoint})</span></div>
+                  <div className="cap-row"><span className="cap-k">Needs</span><span className="cap-v">{c.inputs.map((i) => <span key={i} className="chip">{i}</span>)}</span></div>
+                  <div className="cap-foot">Every use is checked against your rules and recorded — by Arcforge</div>
                 </div>
               );
             }
@@ -203,15 +202,15 @@ export default function AgentConsole() {
 
         {/* Right: the governance / audit panel */}
         <div>
-          <h2 style={{ marginTop: 0 }}>Governance · audit trail</h2>
+          <h2 style={{ marginTop: 0 }}>What was allowed &amp; blocked</h2>
           <div className="card" style={{ padding: 0 }}>
-            {audit.length === 0 && <div style={{ padding: 16 }} className="note">Every action the agent takes appears here.</div>}
+            {audit.length === 0 && <div style={{ padding: 16 }} className="note">Every payment the agent tries shows up here.</div>}
             {audit.map((a, i) => (
               <div key={i} className="audit-row">
                 <div>
                   <div style={{ fontWeight: 600 }}>{a.label}</div>
                   <div className="note">
-                    {a.status === 'allowed' ? `Stripe ${a.payment_id}` : a.reason}
+                    {a.status === 'allowed' ? 'Payment sent' : a.reason}
                   </div>
                 </div>
                 <span className={`badge ${a.status === 'allowed' ? 'low' : 'high'}`}>
@@ -221,7 +220,7 @@ export default function AgentConsole() {
             ))}
           </div>
           <p className="note" style={{ marginTop: 12 }}>
-            Authenticated · policy-checked · rate-limited · audited — on every call.
+            Every action is checked against your rules and recorded — automatically.
           </p>
         </div>
       </div>

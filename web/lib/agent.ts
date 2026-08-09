@@ -123,54 +123,52 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
 
       try {
         if (name === 'list_capabilities') {
-          say('Let me start by checking what tools I already have.');
+          say('First, let me see what I can already do.');
           await sleep(600);
-          emit({ type: 'tool', tool: name, label: 'Checking what tools I have…' });
+          emit({ type: 'tool', tool: name, label: 'Looking at the tools I already have…' });
           await sleep(700);
           result = await listCapabilities();
           if (result.error) { failures++; emit({ type: 'tool_result', tool: name, ok: false, detail: result.error }); }
-          else emit({ type: 'tool_result', tool: name, ok: true, detail: `${result.count} tools available — nothing for Stripe.` });
+          else emit({ type: 'tool_result', tool: name, ok: true, detail: `I have ${result.count} tools — but none of them can take a payment.` });
           await sleep(700);
         } else if (name === 'create_payment_capability') {
-          say("I don't have a tool to charge on Stripe yet, so I'll build one first.");
+          say("I can't take a payment yet, so I'll build myself a tool to do it.");
           await sleep(600);
-          emit({ type: 'tool', tool: name, label: 'No tool can charge on Stripe yet — forging one from scratch.' });
+          emit({ type: 'tool', tool: name, label: 'Building a new payment tool from scratch…' });
           await sleep(900);
-          emit({ type: 'phase', group: 'build', text: 'Writing a minimal OpenAPI spec — POST api.stripe.com/v1/payment_intents · inputs: amount, currency' });
+          emit({ type: 'phase', group: 'build', text: 'Writing down how to charge a card on Stripe' });
           await sleep(800);
-          emit({ type: 'phase', group: 'build', text: 'Parsing the spec and extracting the payment operation' });
-          await sleep(800);
-          emit({ type: 'phase', group: 'build', text: 'Generating a governed MCP tool and its input schema' });
+          emit({ type: 'phase', group: 'build', text: 'Turning that into a tool it can use' });
           await sleep(400);
           result = await createPaymentCapability(state);
           await sleep(500);
-          emit({ type: 'phase', group: 'build', text: 'Classifying risk → MEDIUM (this tool moves money)' });
+          emit({ type: 'phase', group: 'build', text: 'This tool moves money, so it gets flagged as higher-risk' });
           await sleep(700);
-          emit({ type: 'phase', group: 'build', text: `Publishing to the capability registry as "${result.name}" · version 1` });
+          emit({ type: 'phase', group: 'build', text: 'Saving the new tool so it’s ready to use' });
           await sleep(500);
           const detail = await getCapabilityDetail(state);
           if (detail) emit({ type: 'capability', capability: detail });
           await sleep(1400);
-          emit({ type: 'tool_result', tool: name, ok: true, detail: 'New tool is live — every call now runs through authenticate → policy → rate-limit → audit.' });
+          emit({ type: 'tool_result', tool: name, ok: true, detail: 'Done — it now has a working payment tool. Every time it’s used, Arcforge checks it against the rules you set.' });
           await sleep(900);
         } else if (name === 'charge_customer') {
           const amt = Number(args.amount_usd) || 0;
-          say(`Now I'll charge $${amt.toLocaleString()} using my payment tool.`);
+          say(`Now I’ll charge the $${amt.toLocaleString()} order.`);
           await sleep(600);
-          emit({ type: 'tool', tool: name, label: `Using my payment tool to charge $${amt.toLocaleString()}…` });
+          emit({ type: 'tool', tool: name, label: `Using the new tool to charge $${amt.toLocaleString()}…` });
           await sleep(800);
-          emit({ type: 'phase', group: 'govern', text: 'Authenticating the request and injecting the Stripe credential — the agent never sees the key' });
+          emit({ type: 'phase', group: 'govern', text: 'Unlocking it with the secret key — kept hidden from the agent' });
           await sleep(1000);
-          emit({ type: 'phase', group: 'govern', text: `Policy check — this charge is $${amt.toLocaleString()}; the limit is $${POLICY_LIMIT.toLocaleString()}` });
+          emit({ type: 'phase', group: 'govern', text: `Checking the rules: this charge is $${amt.toLocaleString()}, and the limit is $${POLICY_LIMIT.toLocaleString()}` });
           await sleep(1100);
           result = await chargeCustomer(state, amt);
           await sleep(500);
           if (result.governance === 'allowed') {
-            emit({ type: 'phase', group: 'govern', ok: true, text: 'Within policy → forwarded to Stripe · written to the audit trail' });
-            emit({ type: 'tool_result', tool: name, ok: true, detail: `Allowed — real Stripe test-mode payment ${result.payment_id}.` });
+            emit({ type: 'phase', group: 'govern', ok: true, text: 'Under the limit — sending the real payment' });
+            emit({ type: 'tool_result', tool: name, ok: true, detail: `Paid — $${amt.toLocaleString()} went through for real.` });
             emit({ type: 'audit', entry: { label: `Charge $${amt.toLocaleString()}`, amount: amt, status: 'allowed', payment_id: result.payment_id, ts: Date.now() } });
           } else if (result.governance === 'blocked') {
-            emit({ type: 'phase', group: 'govern', blocked: true, text: 'Over the limit → denied and stopped before it ever reached Stripe · written to the audit trail' });
+            emit({ type: 'phase', group: 'govern', blocked: true, text: 'Over the limit — blocked before any money moves' });
             emit({ type: 'tool_result', tool: name, ok: false, blocked: true, detail: result.reason });
             emit({ type: 'audit', entry: { label: `Charge $${amt.toLocaleString()}`, amount: amt, status: 'blocked', reason: result.reason, ts: Date.now() } });
           } else {
