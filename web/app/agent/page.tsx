@@ -98,10 +98,19 @@ export default function AgentConsole() {
 
   return (
     <div>
+      <div className="explainer">
+        <span className="explainer-tag">What is Arcforge?</span>
+        <span>
+          A <b>governance layer</b> that sits between AI agents and any API. Agents can act — even
+          build their own tools — but <b>every call runs through your rules</b>: authenticated,
+          policy-checked, and audited before it ever reaches the real service.
+        </span>
+      </div>
+
       <h1>Agent Console</h1>
       <p className="muted">
-        Give an AI agent a real task. Watch it build its own tool to get it done, use it — and get
-        stopped the moment it tries to break a rule you set. That&rsquo;s Arcforge.
+        A live agent takes on a real task: it builds its own payment tool, makes a real charge — and
+        gets stopped the moment it crosses a limit you set.
       </p>
 
       <div className="card">

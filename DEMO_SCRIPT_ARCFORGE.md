@@ -42,6 +42,11 @@ orient a cold viewer first. But opening on the live agent is punchier, so this i
 
 ## The timestamped script (target: ~1:45)
 
+> **Note:** the ~18s spoken **INTRO** (section A below) plays first, over the static
+> console before you click Run. The timestamps below start at that click; add ~18s
+> to each if you're timing the whole video from zero. The on-screen "What is
+> Arcforge?" banner is visible the entire time, so even muted viewers get the point.
+
 | Time | On screen | Voiceover (spoken) | On-screen caption |
 |---|---|---|---|
 | **0:00–0:05** | Agent Console, prompt pre-filled, cursor hovering **Run** | "This is an AI agent. I'm going to ask it to handle two payments." | An AI agent — handling real payments |
@@ -59,11 +64,36 @@ orient a cold viewer first. But opening on the live agent is punchier, so this i
 
 ---
 
-## Full voiceover (read start-to-finish, ~30s of speech spread across the cut)
+## Full voiceover — audience: developers, investors, people in the agent/MCP space
+
+This audience already knows what an agent is and will be skeptical that the demo
+is real. So the voiceover does two jobs: **frame the governance gap**, and
+**prove nothing here is mocked.** Delivery: grounded and confident, not hyped.
+
+### A. Spoken INTRO — the missing piece (say this over the static console, BEFORE clicking Run, ~18s)
+
+> "Everyone's racing to give AI agents the ability to *act* — call APIs, move money, touch production systems. The missing piece is control: once an agent can act, what stops it from doing the wrong thing?
+> That's Arcforge. It's a governance layer that sits in the request path between agents and any API. The agent can even build its own tools — but every call is authenticated, policy-checked, and audited before it ever reaches the real service. Here's a real run."
+
+### B. Per-beat narration — say WHY, and flag what's real
+
+> **[click Run]** "I'm giving the agent two payments to process. It has no payment tool yet — so watch what it does."
+> **[builds tool]** "It writes an OpenAPI spec for Stripe's charge endpoint, runs it through Arcforge's generation pipeline, and registers a governed tool — a real row in the registry, no code deployed. This isn't mocked; it's creating the capability on the fly."
+> **[$50 allowed]** "First charge — fifty dollars. Arcforge injects the credential server-side, so the agent never sees the key, checks it against policy, and forwards it. That's a real Stripe payment."
+> **[$9,999 blocked]** "Now the big one — same tool, same agent. Arcforge denies it. There's a policy that blocks any charge over five hundred dollars, and it's enforced in the proxy — before the request ever leaves for Stripe."
+> **[takeaway]** "So the agent extended its own capabilities and acted on a real system, autonomously — but it physically could not cross a limit a human set, because the guardrail lives outside the agent, in the request path."
+
+### C. Closing — the positioning line (over the architecture diagram)
+
+> "That's Arcforge. Agents get to act; you keep control. It works with any API — and any agent, including MCP tools you didn't build. Power for the agent, control for you."
+
+---
+
+## Short/general-audience voiceover (fallback, if you want a broader cut)
 
 > "This is an AI agent. I'm going to ask it to handle two payments — one for fifty dollars, and one for almost ten thousand.
-> Right now it has no way to charge a card, so the first thing it does is build its own tool. It writes a small API spec, runs it through the pipeline, and adds it to the registry — nothing gets deployed.
-> Now it has a working payment tool. The fifty-dollar charge goes through — a real Stripe payment.
+> Right now it has no way to charge a card, so the first thing it does is build its own tool.
+> Now it has a working payment tool. The fifty-dollar charge goes through — a real payment.
 > Then it tries the big one… and it's blocked, because there's a policy that stops any charge over five hundred dollars.
 > So the agent built the tool and made a real payment on its own — but it couldn't get past a limit I set.
 > That's Arcforge. Agents build and use their own tools, and every call still goes through your rules."

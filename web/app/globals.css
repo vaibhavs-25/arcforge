@@ -97,6 +97,22 @@ pre {
 .error { color: var(--danger); font-size: 14px; }
 .success { color: var(--accent-2); font-size: 14px; }
 
+/* --- Agent Console: what-is banner --- */
+.explainer {
+  display: flex; gap: 14px; align-items: flex-start;
+  padding: 14px 16px; margin-bottom: 18px;
+  border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(91,140,255,.08), rgba(91,140,255,.02));
+  font-size: 14px; line-height: 1.55; color: var(--text);
+}
+.explainer b { color: var(--text); font-weight: 700; }
+.explainer-tag {
+  flex: 0 0 auto; font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+  font-weight: 700; color: var(--accent); padding-top: 1px;
+}
+@media (max-width: 560px) { .explainer { flex-direction: column; gap: 6px; } }
+
 /* --- Agent Console: Response chat --- */
 .resp-card {
   margin-bottom: 20px;
