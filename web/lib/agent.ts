@@ -17,7 +17,11 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 const POLICY_LIMIT = Number(process.env.DEMO_POLICY_LIMIT_USD ?? 500);
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Demo pacing. Every scripted pause is multiplied by DEMO_PACE so you can slow
+// the whole run down for recording without touching individual numbers.
+// 1 = original speed; 2 = twice as slow (default, comfortable to narrate over).
+const PACE = Number(process.env.DEMO_PACE ?? 2);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.round(ms * PACE)));
 
 const SYSTEM_PROMPT = `You are an AI agent running a business's operations through Arcforge — a governance layer that sits between you and every external API. You forge your own tools from any API, and every call you make through Arcforge is authenticated, checked against policy, rate-limited, and audited.
 
@@ -113,12 +117,14 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
       try {
         if (name === 'list_capabilities') {
           emit({ type: 'tool', tool: name, label: 'Checking what tools I have…' });
+          await sleep(700);
           result = await listCapabilities();
           if (result.error) { failures++; emit({ type: 'tool_result', tool: name, ok: false, detail: result.error }); }
           else emit({ type: 'tool_result', tool: name, ok: true, detail: `${result.count} tools available — nothing for Stripe.` });
+          await sleep(700);
         } else if (name === 'create_payment_capability') {
           emit({ type: 'tool', tool: name, label: 'No tool can charge on Stripe yet — forging one from scratch.' });
-          await sleep(500);
+          await sleep(900);
           emit({ type: 'phase', group: 'build', text: 'Writing a minimal OpenAPI spec — POST api.stripe.com/v1/payment_intents · inputs: amount, currency' });
           await sleep(800);
           emit({ type: 'phase', group: 'build', text: 'Parsing the spec and extracting the payment operation' });
@@ -133,16 +139,19 @@ export async function runAgent(userPrompt: string, emit: Emit): Promise<void> {
           await sleep(500);
           const detail = await getCapabilityDetail(state);
           if (detail) emit({ type: 'capability', capability: detail });
+          await sleep(1400);
           emit({ type: 'tool_result', tool: name, ok: true, detail: 'New tool is live — every call now runs through authenticate → policy → rate-limit → audit.' });
+          await sleep(900);
         } else if (name === 'charge_customer') {
           const amt = Number(args.amount_usd) || 0;
           emit({ type: 'tool', tool: name, label: `Using my payment tool to charge $${amt.toLocaleString()}…` });
-          await sleep(450);
-          emit({ type: 'phase', group: 'govern', text: 'Authenticating the request and injecting the Stripe credential — the agent never sees the key' });
-          await sleep(700);
-          emit({ type: 'phase', group: 'govern', text: `Policy check — this charge is $${amt.toLocaleString()}; the limit is $${POLICY_LIMIT.toLocaleString()}` });
           await sleep(800);
+          emit({ type: 'phase', group: 'govern', text: 'Authenticating the request and injecting the Stripe credential — the agent never sees the key' });
+          await sleep(1000);
+          emit({ type: 'phase', group: 'govern', text: `Policy check — this charge is $${amt.toLocaleString()}; the limit is $${POLICY_LIMIT.toLocaleString()}` });
+          await sleep(1100);
           result = await chargeCustomer(state, amt);
+          await sleep(500);
           if (result.governance === 'allowed') {
             emit({ type: 'phase', group: 'govern', ok: true, text: 'Within policy → forwarded to Stripe · written to the audit trail' });
             emit({ type: 'tool_result', tool: name, ok: true, detail: `Allowed — real Stripe test-mode payment ${result.payment_id}.` });
