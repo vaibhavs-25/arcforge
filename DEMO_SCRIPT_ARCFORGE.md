@@ -59,8 +59,8 @@ orient a cold viewer first. But opening on the live agent is punchier, so this i
 | **0:58–1:10** | Response: *"Now the $9,999 one…"* → Policy check **$9,999 vs $500** | "Then it tries the big one." | — |
 | **1:10–1:18** | **🚫 BLOCKED** phase in red → audit row turns red with the policy reason | "And it's blocked — there's a policy that stops any charge over five hundred dollars." | 🚫 $9,999 — blocked by policy |
 | **1:18–1:30** | Agent's final summary bubble in the Response panel | "So it built the tool and made a real payment on its own — but it couldn't get past a limit I set." | — |
-| **1:30–1:42** | **Switch to Tab 2** — `architecture.html`, slow pan Forge → Arc lanes | "That's the idea behind Arcforge. Agents build and use their own tools, and every call still goes through your rules." | Forge any API into a governed tool |
-| **1:42–1:46** | Hold on the diagram | "Power for the agent. Control for you." | **Arcforge** · [your handle] |
+| **1:30–1:50** | **Switch to Tab 2** — `architecture.html`. Slow pan: agents → Forge lane → Arc lane → APIs (see full narration in section C) | "Here's the whole picture… the Forge builds the tools, the Arc governs every call — allowed goes through, denied is stopped before it reaches the API." | Forge any API into a governed tool |
+| **1:50–1:55** | Hold on the diagram / logo | "Power for the agent. Control for you." | **Arcforge** · [your handle] |
 
 ---
 
@@ -72,59 +72,30 @@ is real. So the voiceover does two jobs: **frame the governance gap**, and
 
 ### A. Spoken INTRO — the missing piece (say this over the static console, BEFORE clicking Run, ~15s)
 
-Each line = one breath. Pause at the line breaks.
-
-> "AI agents are getting powerful.
-> They can move money. They can act on real systems.
-> But here's the question — what stops an agent from doing something it shouldn't?
-> That's what Arcforge is for.
-> It sits between the agent and the real world.
-> Every action has to follow your rules first — even the tools it builds on its own.
-> Let me show you."
+> "Everyone's giving AI agents more power — letting them call APIs, move money, touch real systems. But once an agent can act, what stops it from doing something it shouldn't?
+> That's what Arcforge does. It sits between the agent and the outside world. The agent can even build its own tools — but every action has to pass the rules you set first. Let me show you."
 
 ### B. Per-beat narration — plain and confident, and flag what's real
 
-Each line = one breath. Pause at the line breaks.
+> **[click Run]** "I'm asking the agent to handle two payments. It doesn't have a way to charge a card yet — so watch."
+> **[builds tool]** (spread over the build phases, ~12s) "Watch what it's doing. It writes a short spec — basically a description of Stripe's payment endpoint: the address, and the fields it needs, like amount and currency. It hands that to Arcforge, which reads it, turns it into a real, working tool, and saves it in its registry. Nothing's hardcoded and no code gets deployed; the tool is generated straight from that spec. And the agent never touches Stripe's secret key — Arcforge keeps it and only adds it the moment a real call goes out."
+> **[$50 allowed]** "First payment — fifty dollars. Arcforge checks it against the rules, then lets it through. That's a real charge."
+> **[$9,999 blocked]** "Now the big one — same tool, same agent. Arcforge blocks it. There's a rule that stops any charge over five hundred dollars, and it's stopped before it ever reaches Stripe."
+> **[takeaway]** "So the agent built its own tool and made a real payment on its own — but it couldn't get past the one rule I set, because that rule lives outside the agent, where it can't touch it."
 
-**[click Run]**
-> "I'm asking the agent to handle two payments.
-> It doesn't have a way to charge a card yet.
-> So watch."
+### C. Closing — walk the diagram, then the positioning line (over `architecture.html`, ~16s)
 
-**[builds tool]** (spread over the build phases, ~12s)
-> "Watch what it's doing.
-> It writes a short spec — a description of Stripe's payment endpoint.
-> Just the address, and the fields it needs: amount, and currency.
-> It hands that to Arcforge.
-> Arcforge reads it, turns it into a real, working tool, and saves it — version one.
-> Nothing's hardcoded. No code gets deployed.
-> The tool is built straight from that spec.
-> And the agent never touches Stripe's secret key.
-> Arcforge keeps it — and only adds it when a real call goes out."
+Say this over the slow pan across the diagram. Each line = one breath; pause at
+the line breaks. Let the two lanes (Forge, then Arc) guide what you point at.
 
-**[$50 allowed]**
-> "First payment — fifty dollars.
-> Arcforge checks it against the rules.
-> Then lets it through.
-> That's a real charge."
-
-**[$9,999 blocked]**
-> "Now the big one. Same tool. Same agent.
-> Arcforge blocks it.
-> There's a rule that stops any charge over five hundred dollars.
-> And it's stopped before it ever reaches Stripe."
-
-**[takeaway]**
-> "So the agent built its own tool.
-> It made a real payment, on its own.
-> But it couldn't get past the one rule I set —
-> because that rule lives outside the agent, where it can't touch it."
-
-### C. Closing — the positioning line (over the architecture diagram)
-
-Each line = one breath.
-
-> "That's Arcforge.
+> "So here's the whole picture.
+> On one side, your agents. On the other, the APIs they need — Stripe, or anything else.
+> Arcforge sits in the middle.
+> This side is the Forge — where an agent turns any API into a tool, and saves it in the registry.
+> This side is the Arc — where every single call is checked: who's asking, is it allowed, and it's written down.
+> If it follows your rules, it goes through.
+> If it doesn't, it's stopped right here — before it ever reaches the real service.
+> That's Arcforge.
 > Agents get to act. You keep control.
 > It works with any API — and any agent.
 > Power for the agent. Control for you."
