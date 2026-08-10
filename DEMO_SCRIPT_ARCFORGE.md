@@ -72,8 +72,8 @@ is real. So the voiceover does two jobs: **frame the governance gap**, and
 
 ### A. Spoken INTRO — the missing piece (say this over the static console, BEFORE clicking Run, ~15s)
 
-> "Everyone's giving AI agents more power — letting them call APIs, move money, touch real systems. But once an agent can act, what stops it from doing something it shouldn't?
-> That's what Arcforge does. It sits between the agent and the outside world. The agent can even build its own tools — but every action has to pass the rules you set first. Let me show you."
+> "AI agents are getting powerful — they can move money and act on real systems. But what stops an agent from doing something it shouldn't?
+> That's what Arcforge is for. It sits between the agent and the real world, so every action has to follow your rules first — even the tools the agent builds itself. Let me show you."
 
 ### B. Per-beat narration — plain and confident, and flag what's real
 
