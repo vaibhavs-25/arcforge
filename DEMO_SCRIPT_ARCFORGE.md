@@ -84,15 +84,50 @@ Each line = one breath. Pause at the line breaks.
 
 ### B. Per-beat narration — plain and confident, and flag what's real
 
-> **[click Run]** "I'm asking the agent to handle two payments. It doesn't have a way to charge a card yet — so watch."
-> **[builds tool]** (spread over the build phases, ~12s) "Watch what it's doing. It writes a short spec — basically a description of Stripe's payment endpoint: the address, and the fields it needs, like amount and currency. It hands that to Arcforge, which reads it, turns it into a real, working tool, and saves it in its registry — version one. Nothing's hardcoded and no code gets deployed; the tool is generated straight from that spec. And the agent never touches Stripe's secret key — Arcforge keeps it and only adds it the moment a real call goes out."
-> **[$50 allowed]** "First payment — fifty dollars. Arcforge checks it against the rules, then lets it through. That's a real charge."
-> **[$9,999 blocked]** "Now the big one — same tool, same agent. Arcforge blocks it. There's a rule that stops any charge over five hundred dollars, and it's stopped before it ever reaches Stripe."
-> **[takeaway]** "So the agent built its own tool and made a real payment on its own — but it couldn't get past the one rule I set, because that rule lives outside the agent, where it can't touch it."
+Each line = one breath. Pause at the line breaks.
+
+**[click Run]**
+> "I'm asking the agent to handle two payments.
+> It doesn't have a way to charge a card yet.
+> So watch."
+
+**[builds tool]** (spread over the build phases, ~12s)
+> "Watch what it's doing.
+> It writes a short spec — a description of Stripe's payment endpoint.
+> Just the address, and the fields it needs: amount, and currency.
+> It hands that to Arcforge.
+> Arcforge reads it, turns it into a real, working tool, and saves it — version one.
+> Nothing's hardcoded. No code gets deployed.
+> The tool is built straight from that spec.
+> And the agent never touches Stripe's secret key.
+> Arcforge keeps it — and only adds it when a real call goes out."
+
+**[$50 allowed]**
+> "First payment — fifty dollars.
+> Arcforge checks it against the rules.
+> Then lets it through.
+> That's a real charge."
+
+**[$9,999 blocked]**
+> "Now the big one. Same tool. Same agent.
+> Arcforge blocks it.
+> There's a rule that stops any charge over five hundred dollars.
+> And it's stopped before it ever reaches Stripe."
+
+**[takeaway]**
+> "So the agent built its own tool.
+> It made a real payment, on its own.
+> But it couldn't get past the one rule I set —
+> because that rule lives outside the agent, where it can't touch it."
 
 ### C. Closing — the positioning line (over the architecture diagram)
 
-> "That's Arcforge. Agents get to act — you keep control. It works with any API, and any agent. Power for the agent, control for you."
+Each line = one breath.
+
+> "That's Arcforge.
+> Agents get to act. You keep control.
+> It works with any API — and any agent.
+> Power for the agent. Control for you."
 
 ---
 
