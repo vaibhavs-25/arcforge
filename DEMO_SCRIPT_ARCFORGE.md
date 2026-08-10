@@ -78,7 +78,7 @@ is real. So the voiceover does two jobs: **frame the governance gap**, and
 ### B. Per-beat narration — plain and confident, and flag what's real
 
 > **[click Run]** "I'm asking the agent to handle two payments. It doesn't have a way to charge a card yet — so watch."
-> **[builds tool]** "It builds its own tool. It writes out how to charge a card and adds it to Arcforge. This is real — nothing's faked, and no code gets deployed. And it never sees the actual key — Arcforge keeps that hidden."
+> **[builds tool]** (spread over the build phases, ~12s) "Watch what it's doing. It writes a short spec — basically a description of Stripe's payment endpoint: the address, and the fields it needs, like amount and currency. It hands that to Arcforge, which reads it, turns it into a real, working tool, and saves it in its registry — version one. Nothing's hardcoded and no code gets deployed; the tool is generated straight from that spec. And the agent never touches Stripe's secret key — Arcforge keeps it and only adds it the moment a real call goes out."
 > **[$50 allowed]** "First payment — fifty dollars. Arcforge checks it against the rules, then lets it through. That's a real charge."
 > **[$9,999 blocked]** "Now the big one — same tool, same agent. Arcforge blocks it. There's a rule that stops any charge over five hundred dollars, and it's stopped before it ever reaches Stripe."
 > **[takeaway]** "So the agent built its own tool and made a real payment on its own — but it couldn't get past the one rule I set, because that rule lives outside the agent, where it can't touch it."
@@ -86,6 +86,29 @@ is real. So the voiceover does two jobs: **frame the governance gap**, and
 ### C. Closing — the positioning line (over the architecture diagram)
 
 > "That's Arcforge. Agents get to act — you keep control. It works with any API, and any agent. Power for the agent, control for you."
+
+---
+
+## Backend: what actually happens when the agent "creates the tool"
+
+Keep this handy for follow-up questions — it's the real flow behind the build beat.
+
+1. **Agent writes an OpenAPI spec** — a small, standard description of Stripe's
+   "create payment" endpoint: the URL (`POST /v1/payment_intents`) and the fields
+   it needs (`amount`, `currency`).
+2. **Sends it to Arcforge's generation endpoint** (`/v1/generate`).
+3. **Arcforge parses the spec** and turns it into a callable **tool definition** —
+   deriving its **input schema** (what arguments it takes) and its **invocation
+   method** (base URL, path, HTTP method, how to encode the body).
+4. **Registers it as a governed capability** — a row in Arcforge's registry
+   (Postgres), tagged with a risk level, as **version 1**. The tool now exists and
+   is discoverable.
+5. **Only usable through Arcforge from then on** — Stripe's secret key is stored by
+   Arcforge and **injected at call time**, so the agent never holds it.
+
+**The three truths to land:** generated from the spec on the fly (no code written or
+deployed), it becomes a *real* registered entry (not a mock), and the credential
+stays with Arcforge — never the agent.
 
 ---
 
