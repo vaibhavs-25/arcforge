@@ -96,3 +96,164 @@ pre {
 .note { font-size: 13px; color: var(--muted); }
 .error { color: var(--danger); font-size: 14px; }
 .success { color: var(--accent-2); font-size: 14px; }
+
+/* --- Agent Console: what-is banner --- */
+.explainer {
+  display: flex; gap: 14px; align-items: flex-start;
+  padding: 14px 16px; margin-bottom: 18px;
+  border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(91,140,255,.08), rgba(91,140,255,.02));
+  font-size: 14px; line-height: 1.55; color: var(--text);
+}
+.explainer b { color: var(--text); font-weight: 700; }
+.explainer-tag {
+  flex: 0 0 auto; font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+  font-weight: 700; color: var(--accent); padding-top: 1px;
+}
+@media (max-width: 560px) { .explainer { flex-direction: column; gap: 6px; } }
+
+/* --- Agent Console: Response chat --- */
+.resp-card {
+  margin-bottom: 20px;
+  background:
+    radial-gradient(600px 160px at 12% -20%, rgba(91,140,255,.10), transparent 70%),
+    var(--panel);
+}
+.resp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.live { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--accent-2); }
+.live-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--accent-2);
+  box-shadow: 0 0 0 0 rgba(63,185,132,.5); animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(63,185,132,.5); }
+  70% { box-shadow: 0 0 0 8px rgba(63,185,132,0); }
+  100% { box-shadow: 0 0 0 0 rgba(63,185,132,0); }
+}
+
+.chat { display: flex; flex-direction: column; gap: 14px; }
+.msg { display: flex; gap: 10px; align-items: flex-end; }
+.msg.assistant { justify-content: flex-start; animation: slideL .22s ease-out; }
+.msg.user { flex-direction: row-reverse; animation: slideR .22s ease-out; }
+@keyframes slideL { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@keyframes slideR { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+
+.avatar {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700;
+  user-select: none;
+}
+.msg.assistant .avatar {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff; box-shadow: 0 3px 12px rgba(91,140,255,.4);
+}
+.msg.user .avatar { background: #1a2131; border: 1px solid var(--border); }
+
+.bubble {
+  max-width: min(560px, 78%);
+  padding: 12px 15px; border-radius: 16px; font-size: 14px; line-height: 1.6;
+  box-shadow: 0 2px 8px rgba(0,0,0,.22);
+}
+.bubble-text { white-space: pre-wrap; word-break: break-word; }
+.msg.assistant .bubble {
+  background: #111625; border: 1px solid var(--border);
+  border-bottom-left-radius: 5px; color: var(--text);
+}
+.msg.user .bubble {
+  background: linear-gradient(135deg, var(--accent), #6f7bff);
+  color: #fff; border-bottom-right-radius: 5px;
+}
+
+.bubble.typing { display: flex; gap: 5px; align-items: center; padding: 15px; }
+.bubble.typing .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite ease-in-out; }
+.bubble.typing .dot:nth-child(2) { animation-delay: .2s; }
+.bubble.typing .dot:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
+
+@media (max-width: 600px) {
+  .bubble { max-width: 84%; }
+  .avatar { width: 28px; height: 28px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg, .bubble, .phase, .step, .cap-card { animation: none; }
+  .live-dot { animation: none; }
+}
+
+/* --- Agent Console --- */
+.agent-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 760px) { .agent-grid { grid-template-columns: 1fr; } }
+
+.step {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  animation: stepIn .18s ease-out;
+}
+@keyframes stepIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.step-ico { flex: 0 0 auto; font-size: 15px; line-height: 1.4; }
+.step.narrate { color: var(--text); border-left-color: var(--accent); background: rgba(91,140,255,.05); }
+.step.tool { color: var(--text); border-left-color: var(--accent); font-weight: 600; }
+.think-label {
+  display: inline-block; font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--accent); font-weight: 700; margin-right: 8px; vertical-align: 1px;
+}
+
+/* Pipeline / governance sub-steps — indented under the action, appear one by one */
+.phase {
+  display: flex; gap: 9px; align-items: flex-start;
+  margin: 0 0 6px 24px;
+  padding: 8px 12px;
+  font-size: 13px; color: var(--muted);
+  border-left: 2px solid var(--border);
+  border-radius: 0 8px 8px 0;
+  background: rgba(255,255,255,.015);
+  animation: stepIn .18s ease-out;
+}
+.phase-ico { flex: 0 0 auto; font-size: 13px; line-height: 1.45; }
+.phase.build { border-left-color: var(--accent); }
+.phase.govern { border-left-color: var(--accent); }
+.phase.ok { border-left-color: var(--accent-2); color: var(--text); background: rgba(63,185,132,.06); }
+.phase.blocked { border-left-color: var(--danger); color: var(--text); background: rgba(239,91,107,.07); }
+.step.result.ok { border-left-color: var(--accent-2); }
+.step.result.blocked { border-left-color: var(--danger); background: rgba(239,91,107,.06); }
+.step.result.err { border-left-color: var(--warn); }
+
+.audit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.audit-row:last-child { border-bottom: 0; }
+
+/* Registered-capability card (the "it built + registered a tool" reveal) */
+.cap-card {
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(91,140,255,.08), rgba(91,140,255,.02));
+  padding: 16px;
+  margin-bottom: 12px;
+  animation: stepIn .2s ease-out;
+}
+.cap-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.cap-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 10px; }
+.cap-row { display: flex; gap: 10px; font-size: 13px; margin: 4px 0; align-items: baseline; }
+.cap-k { flex: 0 0 72px; color: var(--muted); }
+.cap-v { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.chip { display: inline-block; background: #0e1119; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; margin-right: 6px; font-size: 12px; }
+.cap-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--accent-2); }

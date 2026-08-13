@@ -71,7 +71,7 @@ export default function Connect() {
     <>
       <h1>Connect your agent</h1>
       <p className="muted">
-        Point any MCP-compatible client (Claude Code, Claude Desktop, Cursor) at CapabilityOS.
+        Point any MCP-compatible client (Claude Code, Claude Desktop, Cursor) at Arcforge.
         Your agent gets tools to discover, register, and invoke capabilities — all governed by
         the policies you set. Every call it makes shows up under <a href="/audit">Audit</a>.
       </p>
@@ -103,7 +103,7 @@ export default function Connect() {
       </div>
 
       <p className="note">
-        Then restart your client and ask it to “list my CapabilityOS capabilities.” New here?
+        Then restart your client and ask it to “list my Arcforge capabilities.” New here?
         <a href="/register"> Register an API first →</a>
       </p>
     </>

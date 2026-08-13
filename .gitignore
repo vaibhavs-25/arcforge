@@ -1,8 +1,17 @@
 node_modules
 cdk.out
+dist
+*.tsbuildinfo
+web/.next
+
 *.log
-.env
 .DS_Store
+
+# Env files (never commit real secrets); keep the examples
+.env
+.env.*
+!.env.example
+!web/.env.example
 
 # Private outreach notes — do not commit
 *.private.md
