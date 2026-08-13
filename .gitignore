@@ -15,3 +15,10 @@ web/.next
 
 # Private outreach notes — do not commit
 *.private.md
+
+# Internal working docs — kept local, never published
+COMPETITORS.md
+PRODUCT_STRATEGY_NOTES.md
+CLIENT_ONBOARDING_SOP.md
+DEMO_RUNBOOK.md
+LIMITATIONS_AND_ROADMAP.md
