@@ -1,259 +1,133 @@
-# CapabilityOS
+# Arcforge
 
-AWS-native infrastructure layer enabling AI agents to discover, generate, and invoke capabilities on demand.
+**A governance layer between AI agents and the APIs they call.** Agents can act — even build their own tools — but every call is authenticated, policy-checked, rate-limited, and audited *before* it ever reaches the real service.
 
-## Architecture Overview
+> Give agents power. Keep the guardrails.
 
-CapabilityOS consists of three independently deployable services:
+---
 
-| Service | Description |
+## 🎥 See it in 90 seconds
+
+- **Live Agent Console:** https://web-theta-ten-55.vercel.app/agent
+- **Architecture diagram:** https://web-theta-ten-55.vercel.app/architecture.html
+- **Video walkthrough:** https://drive.google.com/file/d/1eACdW95qVloNetFaf_8vQjIl0658YJec/view?usp=sharing
+
+In the demo, an AI agent is asked to handle two payments. It has **no payment tool**, so it:
+
+1. writes a minimal **OpenAPI spec** for Stripe's charge endpoint,
+2. runs it through Arcforge's **generation pipeline** and registers it as a governed tool — **no code deployed**,
+3. makes a **real $50 Stripe payment** — allowed by policy,
+4. tries a **$9,999 charge** — **blocked by policy, before it ever reaches Stripe**.
+
+The agent built and used its own tool, but it couldn't cross a limit a human set.
+
+---
+
+## Why Arcforge
+
+As agents start taking real actions — moving money, calling APIs, touching production systems — the hard part isn't giving them capabilities. It's making every action **safe, permissioned, and auditable**. Arcforge is the control plane that sits **in the request path** and enforces exactly that, without the agent ever holding a credential.
+
+---
+
+## How it works
+
+```
+                ┌──────────────────────── Arcforge ────────────────────────┐
+  AI agent ─▶   │  FORGE (build a tool)          ARC (govern every call)    │  ─▶  External API
+ (Claude,       │  OpenAPI spec                  authenticate               │      (Stripe,
+  Cursor,       │    → parse                       → policy  (RBAC + ABAC)   │       Twilio,
+  custom,       │    → generate MCP tool           → rate limit             │       any REST)
+  web console)  │    → classify risk               → circuit breaker        │
+                │    → register (Postgres)         → credential injection   │
+                │                                  → audit                   │
+                └───────────────────────────────────────────────────────────┘
+                     allow → forward to the API          deny → stopped before egress
+```
+
+**Forge (generation):** any OpenAPI spec becomes a governed, versioned tool in the registry — parsed, risk-classified, and stored. No code is compiled or deployed.
+
+**Arc (governance):** every invocation runs through `authenticate → policy → rate-limit → circuit-breaker → credential-injection → audit`. The agent never sees a key (credentials are injected server-side at egress), and denied calls are stopped **before** they leave for the real API.
+
+---
+
+## Features
+
+| Capability | What it does |
 |---|---|
-| **Registry** | Searchable capability database (PostgreSQL + OpenSearch) |
-| **Generation Engine** | LLM-orchestrated pipeline (Step Functions + Lambda) turning OpenAPI specs into MCP servers |
-| **Execution Proxy** | Validates, forwards, and tracks capability invocations |
-
-All infrastructure is defined as code using **AWS CDK** (TypeScript). All Lambda functions run on **Node.js 22**.
-
----
-
-## Prerequisites
-
-| Tool | Version | Install |
-|---|---|---|
-| Node.js | ≥ 22 LTS | https://nodejs.org |
-| npm | ≥ 10 | bundled with Node |
-| AWS CLI | ≥ 2.x | https://aws.amazon.com/cli/ |
-| AWS CDK CLI | 2.170.0 | `npm install -g aws-cdk` |
-| TypeScript | ≥ 5.7 | installed via `npm install` |
-| An AWS account | — | with admin/deploy permissions |
+| **Generation pipeline** | OpenAPI spec → callable, versioned MCP tool, registered on the fly |
+| **Policy engine** | RBAC + attribute-based conditions (e.g. `_body.amount > 50000`), DENY precedence |
+| **Credential injection** | Secrets stored server-side and injected at call time; the agent never holds them |
+| **Execution proxy** | Validates, forwards, and records every invocation |
+| **SSRF guard** | Blocks unsafe outbound targets before egress |
+| **Rate limiting + circuit breaker** | Per-capability throttling and failure isolation |
+| **Audit trail** | Every allowed/denied action is recorded |
+| **MCP bridge** | Use Arcforge-governed tools from any MCP client (Claude, Cursor) |
 
 ---
 
-## Local Setup
+## Tech stack
+
+- **Backend:** TypeScript, Node.js, Express
+- **Data:** PostgreSQL (capability registry, policies, audit)
+- **Agent demo:** LLM tool-calling loop (OpenAI-compatible API)
+- **Frontend:** Next.js (Agent Console + governance UI)
+- **Deploy:** Google Cloud Run + Cloud SQL; frontend on Vercel; containerized with Docker
+- The `infrastructure/` folder contains the original **AWS CDK** stacks (VPC, RDS, API Gateway, Step Functions) from before the GCP migration.
+
+---
+
+## Quick start — run the demo locally
+
+The Agent Console runs the full "build a tool → use it → get blocked" flow.
 
 ```bash
-# 1. Clone / unzip the project
-cd capabilityOs
-
-# 2. Install all Node dependencies (dev + prod)
+cd web
+cp .env.example .env.local
+#   add GROQ_API_KEY   (free tier works)
+#   add CAPABILITYOS_STRIPE_AUTH="Bearer sk_test_..."  (optional, for real test-mode charges)
 npm install
+npm run dev
+# open http://localhost:3000/agent and press Run
+```
 
-# 3. Compile TypeScript (optional — CDK and vitest do this on-the-fly)
+`DEMO_POLICY_LIMIT_USD` (default `500`) sets the charge limit the policy enforces.
+
+---
+
+## Running the backend
+
+```bash
+npm install
 npm run build
+npm start          # Express server on PORT (default 8080), runs DB migrations on boot
+```
 
-# 4. Run the test suite
-npm test
+Point it at a PostgreSQL instance via `DATABASE_URL` / `DB_*` env vars. A `Dockerfile` is included for Cloud Run (or any container host).
+
+---
+
+## Project structure
+
+```
+src/
+  common/         shared: db, logging, SSRF guard, migrations
+  auth/           API-key + JWT authentication/authorization
+  registry/       capability CRUD, search, versioning
+  generation/     OpenAPI parse → tool generation → publish (generateSync)
+  execution/      invocation proxy, policy enforcement, circuit breaker
+  server.ts       Express entrypoint (Cloud Run)
+web/              Next.js Agent Console + governance UI + architecture page
+mcp-bridge/       MCP stdio bridge — use Arcforge tools from Claude / Cursor
+infrastructure/   original AWS CDK stacks (pre-GCP migration)
+tests/            unit + property-based tests (vitest, fast-check)
 ```
 
 ---
 
-## AWS Credentials
+## Design notes
 
-Configure credentials for the target AWS account before deploying:
-
-```bash
-# Option A — named profile
-aws configure --profile capabilityos-deploy
-
-# Option B — environment variables
-export AWS_ACCESS_KEY_ID=...
-export AWS_SECRET_ACCESS_KEY=...
-export AWS_DEFAULT_REGION=us-east-1
-```
-
----
-
-## Bootstrap CDK (one-time per account/region)
-
-CDK requires a bootstrap stack the first time you deploy to a given account + region:
-
-```bash
-cdk bootstrap aws://<ACCOUNT_ID>/<REGION>
-# e.g.
-cdk bootstrap aws://123456789012/us-east-1
-```
-
----
-
-## Deployment Order
-
-The CDK app is split into four stacks that must be deployed in dependency order.
-Deploy each stack separately so that outputs (VPC IDs, secrets ARNs, etc.) are
-available as inputs to the next.
-
-### Step 1 — Network & Database (task 1.2)
-
-```bash
-cdk deploy CapabilityOS-Network --require-approval never
-```
-
-Provisions:
-- VPC with private/public subnets across two AZs
-- RDS PostgreSQL (Multi-AZ, 7-day backups)
-- Secrets Manager secret for DB credentials
-
-### Step 2 — Storage & Search (task 1.3)
-
-```bash
-cdk deploy CapabilityOS-Storage --require-approval never
-```
-
-Provisions:
-- S3 bucket (server-side AES-256 encryption, versioning)
-- OpenSearch domain (kNN plugin, `capability_index` mapping)
-- EventBridge custom event bus
-- SNS alarm topic
-
-### Step 3 — API Gateway (task 1.4)
-
-```bash
-cdk deploy CapabilityOS-Api --require-approval never
-```
-
-Provisions:
-- REST API Gateway with request validators
-- Usage plans + API keys
-- Per-key throttling: 1000 req/s (invocations), 10 req/min (generation)
-
-### Step 4 — Lambda & Step Functions (task 1.5)
-
-```bash
-cdk deploy CapabilityOS-Compute --require-approval never
-```
-
-Provisions:
-- All Lambda functions (Node.js 22, 300 s timeout, reserved concurrency 50)
-- Step Functions state machine (generation pipeline)
-- X-Ray tracing on all Lambdas and state machine
-
-### Deploy all at once (after individual stacks have been validated)
-
-```bash
-cdk deploy --all --require-approval never
-```
-
----
-
-## Database Schema Migration
-
-After `CapabilityOS-Network` is deployed, run the migration script against the
-provisioned RDS instance.  The DB host and credentials are in Secrets Manager.
-
-```bash
-# Retrieve the connection string from Secrets Manager
-SECRET=$(aws secretsmanager get-secret-value \
-  --secret-id CapabilityOS/RDS/Credentials \
-  --query SecretString --output text)
-
-DB_HOST=$(echo $SECRET | jq -r .host)
-DB_PORT=$(echo $SECRET | jq -r .port)
-DB_USER=$(echo $SECRET | jq -r .username)
-DB_PASS=$(echo $SECRET | jq -r .password)
-DB_NAME=$(echo $SECRET | jq -r .dbname)
-
-# Run migration (requires psql on your machine or a bastion host)
-psql "postgresql://$DB_USER:$DB_PASS@$DB_HOST:$DB_PORT/$DB_NAME" \
-  -f infrastructure/migrations/001_initial_schema.sql
-```
-
-> **Note:** Lambdas run inside the VPC and connect directly; you need a bastion
-> host or AWS Systems Manager Session Manager to run `psql` from your laptop.
-
----
-
-## Environment Variables (Lambda)
-
-Each Lambda function reads the following environment variables (injected by CDK):
-
-| Variable | Description |
-|---|---|
-| `DB_SECRET_ARN` | Secrets Manager ARN for RDS credentials |
-| `OPENSEARCH_ENDPOINT` | OpenSearch domain endpoint URL |
-| `SPEC_BUCKET_NAME` | S3 bucket for OpenAPI specs and artifacts |
-| `EVENTBRIDGE_BUS_ARN` | EventBridge custom bus ARN |
-| `ALARM_SNS_TOPIC_ARN` | SNS topic ARN for 5xx alarms |
-| `LOG_LEVEL` | Logging verbosity: `DEBUG`, `INFO` (default), `WARN`, `ERROR` |
-| `TRUSTED_JWT_ISSUER` | Trusted JWT issuer URL for API key–less access |
-
----
-
-## Running Tests
-
-```bash
-# All unit + property tests
-npm test
-
-# Watch mode (re-runs on file changes)
-npm run test:watch
-
-# Coverage report (opens in dist/coverage/index.html)
-npm run test:coverage
-```
-
----
-
-## CDK Synth (dry-run)
-
-Validate the CDK app produces valid CloudFormation without touching AWS:
-
-```bash
-npm run synth
-# or
-cdk synth
-```
-
-CloudFormation templates are emitted to `cdk.out/`.
-
----
-
-## Tear Down
-
-```bash
-# Destroy all stacks (this deletes ALL resources including the database!)
-cdk destroy --all
-```
-
-> **Warning:** This is irreversible. The RDS instance has deletion protection
-> enabled. You must manually disable it in the AWS console before `cdk destroy`
-> can proceed.
-
----
-
-## Project Structure
-
-```
-capabilityOs/
-├── infrastructure/
-│   ├── bin/
-│   │   └── app.ts              # CDK app entry point
-│   ├── stacks/
-│   │   ├── network-stack.ts    # VPC + RDS  (task 1.2)
-│   │   ├── storage-stack.ts    # S3 + OpenSearch + EventBridge  (task 1.3)
-│   │   ├── api-stack.ts        # API Gateway  (task 1.4)
-│   │   └── compute-stack.ts    # Lambda + Step Functions  (task 1.5)
-│   └── migrations/
-│       └── 001_initial_schema.sql
-├── src/
-│   ├── common/          # Shared: errors, logger, constants
-│   ├── auth/            # API key + JWT authentication/authorization
-│   ├── registry/        # Capability CRUD, search, versioning
-│   ├── generation/      # OpenAPI validation, parsing, MCP generation, publication
-│   └── execution/       # Invocation proxy + circuit breaker
-├── tests/
-│   └── common/          # Unit + property tests for common module
-├── package.json
-├── tsconfig.json
-├── vitest.config.ts
-└── cdk.json
-```
-
----
-
-## Key Design Decisions
-
-- **ESM throughout** — `"type": "module"` in `package.json`; all imports use `.js` extensions
-- **Zod for runtime validation** — all external inputs validated before touching business logic
-- **Structured JSON logging** — every log entry includes `timestamp`, `request_id`, `trace_id`, `log_level`, `event_type`, `message` (Req 12.1)
-- **Property-based tests via fast-check** — minimum 100 examples per property
-- **Atomic publication** — all ToolDefinitions validated before any are committed to the Registry
-- **Independent services** — Registry, Generation, and Execution are separately deployable with versioned API contracts (Req 15.5)
+- **Credentials never reach the agent** — injected server-side at the moment of egress.
+- **Policy is data, not code** — rules live in Postgres and are evaluated per request; DENY wins.
+- **Governance is in the request path** — a denied call is stopped before it reaches the real API, not cleaned up after.
+- **Synchronous generation** — `generateSync` turns a spec into a registered capability in one request (no build step).
+- **Form-encoding support** — handles `application/x-www-form-urlencoded` APIs like Stripe and Twilio, not just JSON.
