@@ -29,6 +29,11 @@ import {
 import { trackRequest } from '../common/rate_limiter.js';
 import { evaluatePolicy } from '../permissions/policyEngine.js';
 import { assertPublicUrl } from '../common/ssrf.js';
+import { computeArtifactHash } from '../common/artifactHash.js';
+import { normalizeParameters } from '../common/requestNormalizer.js';
+import { getWindowUsage, wouldExceedVelocity, type VelocityLimit } from '../common/velocity.js';
+import { getValidApproval, hasStaleApproval } from '../permissions/approvalRepository.js';
+import { resolveCredential, envCredentialStore } from '../common/credentialBroker.js';
 
 // ---------------------------------------------------------------------------
 // Lambda handler
@@ -118,8 +123,16 @@ export async function handler(
 
     // Parse request body for invocation request details
     const body = parseJsonBody(event.body);
-    const inputParams = (body['parameters'] as Record<string, unknown>) ?? {};
+    // Normalize once, so the policy check and the outbound request are evaluated
+    // against the exact same canonical parameters (check == use).
+    const inputParams = normalizeParameters((body['parameters'] as Record<string, unknown>) ?? {});
     const requestedVersion = body['version'] !== undefined ? Number(body['version']) : undefined;
+
+    // Idempotency key (body or header) — lets safe retries not double-execute.
+    const idempotencyKey =
+      (body['idempotencyKey'] as string | undefined) ??
+      (event.headers['Idempotency-Key'] as string | undefined) ??
+      (event.headers['idempotency-key'] as string | undefined);
 
     let schema: Record<string, unknown>;
     let invocationMethod: Record<string, any>;
@@ -141,6 +154,15 @@ export async function handler(
       invocationMethod = typeof capability.invocation_method === 'string' ? JSON.parse(capability.invocation_method) : capability.invocation_method;
       versionNumber = capability.current_version;
     }
+
+    // Hash the tool as it exists right now. Approvals bind to this exact hash, so
+    // a tool that was re-registered/changed after approval will not match and
+    // stays gated (closes the TOCTOU gap).
+    const currentArtifactHash = computeArtifactHash({ invocationMethod, inputSchema: schema });
+
+    // A velocity budget, if the matched allow policy carries one, is enforced
+    // after the policy decision (below).
+    let velocityLimit: VelocityLimit | null = null;
 
     // 3. Check Circuit Breaker (Requirement 10.2)
     const breaker = new CapabilityCircuitBreaker(capabilityId);
@@ -169,6 +191,7 @@ export async function handler(
       });
 
       policyDecisionValue = policyResult.decision;
+      velocityLimit = policyResult.velocity ?? null;
 
       logger.info('execution.policy_decision', `Policy decision: ${policyResult.decision}`, {
         capability_id: capabilityId,
@@ -196,23 +219,52 @@ export async function handler(
       }
 
       if (policyResult.decision === PolicyDecision.APPROVAL_REQUIRED) {
-        await insertInvocationRecord(sql, {
+        // An approval only counts if it was granted for the tool's CURRENT
+        // artifact hash. If the tool changed since approval, no approval matches
+        // and we stay gated (fail closed).
+        const approval = await getValidApproval(sql, {
           capabilityId,
-          callerId: authContext.identityId,
           agentId: agentIdentifier,
-          versionNumber,
-          status: 'rejected',
-          errorCode: 'APPROVAL_REQUIRED',
-          policyDecision: PolicyDecision.APPROVAL_REQUIRED,
-          parameters: inputParams,
+          artifactHash: currentArtifactHash,
         });
-        return jsonResponse(202, {
-          status: 'approval_required',
-          message: policyResult.reason,
-          capabilityId,
-          requiresApproval: true,
-          matchedPolicyId: policyResult.matchedPolicyId,
-        });
+
+        if (approval) {
+          policyDecisionValue = PolicyDecision.ALLOW;
+          logger.info('execution.approval_matched', 'Valid approval bound to current artifact hash', {
+            capability_id: capabilityId,
+            approval_id: approval.id,
+          });
+          // fall through to execution
+        } else {
+          const stale = await hasStaleApproval(sql, {
+            capabilityId,
+            agentId: agentIdentifier,
+            currentHash: currentArtifactHash,
+          });
+          const reason = stale
+            ? 'This tool has changed since it was last approved; the prior approval is stale. Re-approval is required.'
+            : policyResult.reason;
+
+          await insertInvocationRecord(sql, {
+            capabilityId,
+            callerId: authContext.identityId,
+            agentId: agentIdentifier,
+            versionNumber,
+            status: 'rejected',
+            errorCode: 'APPROVAL_REQUIRED',
+            policyDecision: PolicyDecision.APPROVAL_REQUIRED,
+            parameters: inputParams,
+          });
+          return jsonResponse(202, {
+            status: 'approval_required',
+            message: reason,
+            capabilityId,
+            requiresApproval: true,
+            staleApproval: stale,
+            artifactHash: currentArtifactHash,
+            matchedPolicyId: policyResult.matchedPolicyId,
+          });
+        }
       }
     } catch (policyErr) {
       // Fail closed: a guardrail that silently allows on error is worse than no
@@ -241,6 +293,62 @@ export async function handler(
           'Policy evaluation failed; request denied by fail-closed policy.',
           { requestId, retryEligible: false },
         ));
+      }
+    }
+
+    // 4b. Velocity / cumulative budget — stop many small calls slipping past a
+    //     per-transaction cap (e.g. 201 x $49 vs a $50/tx limit).
+    const callAmount = toNumber(getPath(inputParams, velocityLimit?.amountField ?? '_body.amount')) ?? 0;
+    if (velocityLimit) {
+      const usage = await getWindowUsage(sql, {
+        capabilityId,
+        agentId: agentIdentifier,
+        windowSeconds: velocityLimit.windowSeconds,
+      });
+      const check = wouldExceedVelocity(usage, callAmount, velocityLimit);
+      if (check.exceeded) {
+        logger.warn('execution.velocity_exceeded', check.reason ?? 'Velocity limit exceeded', {
+          capability_id: capabilityId,
+          agent_id: agentIdentifier,
+        });
+        await insertInvocationRecord(sql, {
+          capabilityId,
+          callerId: authContext.identityId,
+          agentId: agentIdentifier,
+          versionNumber,
+          status: 'rejected',
+          errorCode: 'POLICY_DENIED',
+          policyDecision: PolicyDecision.DENY,
+          parameters: inputParams,
+        });
+        return jsonResponse(403, buildErrorResponse(
+          ErrorCode.POLICY_DENIED,
+          check.reason ?? 'Velocity limit exceeded',
+          { requestId, retryEligible: false },
+        ));
+      }
+    }
+
+    // 4c. Idempotency — a repeated key that already succeeded is not re-executed.
+    if (idempotencyKey) {
+      const prior = await sql`
+        SELECT id FROM invocation_records
+        WHERE capability_id = ${capabilityId}
+          AND idempotency_key = ${idempotencyKey}
+          AND status = 'success'
+        LIMIT 1
+      `;
+      if (prior.length > 0) {
+        logger.info('execution.idempotent_replay', 'Duplicate idempotency key; not re-executing', {
+          capability_id: capabilityId,
+        });
+        return jsonResponse(200, {
+          result: null,
+          replayed: true,
+          capability_id: capabilityId,
+          version: versionNumber,
+          message: 'Already processed for this idempotency key; not re-executed.',
+        });
       }
     }
 
@@ -313,6 +421,27 @@ export async function handler(
     const targetAuth = event.headers['X-Auth-Target'] || event.headers['x-auth-target'];
     if (targetAuth) {
       headers['authorization'] = targetAuth as string;
+    }
+
+    // Credential broker: the caller may pass an opaque reference (X-Cred-Ref)
+    // instead of a raw secret. The broker resolves it server-side, so the agent
+    // never holds the credential. Fail closed if the reference is unknown.
+    const credRef = event.headers['X-Cred-Ref'] || event.headers['x-cred-ref'];
+    if (credRef) {
+      const resolved = await resolveCredential(String(credRef), envCredentialStore());
+      if (!resolved) {
+        return jsonResponse(400, buildErrorResponse(
+          'VALIDATION_ERROR',
+          `Unknown credential reference '${credRef}'`,
+          { requestId },
+        ));
+      }
+      headers['authorization'] = resolved;
+    }
+
+    // Forward the idempotency key so the upstream (Stripe, etc.) also dedupes.
+    if (idempotencyKey) {
+      headers['Idempotency-Key'] = idempotencyKey;
     }
 
     const paramsList = (invocationMethod.parameters as any[]) || [];
@@ -470,6 +599,8 @@ export async function handler(
       latencyMs,
       policyDecision: policyDecisionValue,
       parameters: inputParams,
+      amount: callAmount || undefined,
+      idempotencyKey,
     });
 
     try {
@@ -589,6 +720,30 @@ interface InvocationInsertInput {
   errorCode?: string;
   policyDecision?: string;
   parameters?: Record<string, unknown>;
+  /** Amount moved by this call (for cumulative/velocity budgets). */
+  amount?: number;
+  /** Idempotency key (for safe, non-duplicating retries). */
+  idempotencyKey?: string;
+}
+
+/** Resolve a dot-path (e.g. "_body.amount") within an object. */
+function getPath(obj: Record<string, unknown>, path: string): unknown {
+  let current: unknown = obj;
+  for (const part of path.split('.')) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
+/** Coerce a value to a finite number, or null. */
+function toNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }
 
 /**
@@ -609,7 +764,9 @@ async function insertInvocationRecord(
         latency_ms,
         error_code,
         policy_decision,
-        parameters
+        parameters,
+        amount,
+        idempotency_key
       ) VALUES (
         ${input.capabilityId},
         ${input.callerId},
@@ -619,7 +776,9 @@ async function insertInvocationRecord(
         ${input.latencyMs ?? null},
         ${input.errorCode ?? null},
         ${input.policyDecision ?? null},
-        ${input.parameters ? JSON.stringify(input.parameters) : null}::jsonb
+        ${input.parameters ? JSON.stringify(input.parameters) : null}::jsonb,
+        ${input.amount ?? null},
+        ${input.idempotencyKey ?? null}
       )
     `;
   } catch (err) {

@@ -231,5 +231,37 @@ CREATE INDEX IF NOT EXISTS idx_test_runs_capability
 
 CREATE INDEX IF NOT EXISTS idx_test_runs_created_at
     ON test_runs(created_at DESC);`
+  },
+  {
+    name: '006_harden_guardrails.sql',
+    sql: `-- Artifact hash binds an approval to the exact tool that was reviewed (TOCTOU).
+ALTER TABLE capabilities        ADD COLUMN IF NOT EXISTS artifact_hash VARCHAR(64);
+ALTER TABLE capability_versions ADD COLUMN IF NOT EXISTS artifact_hash VARCHAR(64);
+
+-- Rolling-window velocity budget on a policy: {windowSeconds,maxAmount,maxCount,amountField}
+ALTER TABLE policies ADD COLUMN IF NOT EXISTS velocity JSONB;
+
+-- Cumulative spend + idempotent retries on invocation records.
+ALTER TABLE invocation_records ADD COLUMN IF NOT EXISTS amount          NUMERIC;
+ALTER TABLE invocation_records ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(255);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_invocation_idempotency
+    ON invocation_records(capability_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+-- Approvals bound to an artifact hash. A changed tool = no matching approval.
+CREATE TABLE IF NOT EXISTS approvals (
+    id             UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    capability_id  UUID         NOT NULL REFERENCES capabilities(id) ON DELETE CASCADE,
+    agent_id       VARCHAR(256),
+    artifact_hash  VARCHAR(64)  NOT NULL,
+    status         VARCHAR(16)  NOT NULL DEFAULT 'approved' CHECK (status IN ('approved', 'revoked')),
+    approved_by    VARCHAR(256),
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_lookup
+    ON approvals(capability_id, artifact_hash)
+    WHERE status = 'approved';`
   }
 ];

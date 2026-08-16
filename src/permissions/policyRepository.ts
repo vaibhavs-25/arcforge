@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type postgres from 'postgres';
+import type { VelocityLimit } from '../common/velocity.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -17,6 +18,8 @@ export interface PolicyRow {
   effect: 'allow' | 'deny';
   conditions: PolicyCondition[];
   requires_approval: boolean;
+  /** Optional rolling-window budget (spend/count) enforced on allowed calls. */
+  velocity: VelocityLimit | null;
   description: string | null;
   created_at: Date;
   updated_at: Date;
@@ -61,6 +64,9 @@ function mapPolicyRow(row: any): PolicyRow {
   return {
     ...row,
     conditions: typeof row.conditions === 'string' ? JSON.parse(row.conditions) : row.conditions,
+    velocity: row.velocity == null
+      ? null
+      : (typeof row.velocity === 'string' ? JSON.parse(row.velocity) : row.velocity),
   };
 }
 

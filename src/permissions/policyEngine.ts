@@ -13,6 +13,7 @@ import type postgres from 'postgres';
 import { PolicyDecision, PermissionEngineConstants } from '../common/constants.js';
 import { getApplicablePolicies } from './policyRepository.js';
 import type { PolicyCondition, PolicyRow } from './policyRepository.js';
+import type { VelocityLimit } from '../common/velocity.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,6 +28,8 @@ export interface PolicyEvaluationResult {
   reason: string;
   /** Set to true when the decision is APPROVAL_REQUIRED */
   requiresApproval: boolean;
+  /** Rolling-window budget to enforce on this allowed call, if the policy defines one. */
+  velocity?: VelocityLimit | null;
 }
 
 export interface EvaluationContext {
@@ -112,11 +115,15 @@ export async function evaluatePolicy(
   // Explicit allow
   if (matchedAllow.length > 0) {
     const p = matchedAllow[0];
+    // Carry a velocity budget from the first matched allow policy that has one,
+    // so the handler can enforce cumulative spend/count on top of the allow.
+    const withVelocity = matchedAllow.find((m) => m.velocity);
     return {
       decision: PolicyDecision.ALLOW,
       matchedPolicyId: p.id,
       reason: p.description ?? `Policy '${p.id}' allows access to '${context.capabilityName}'`,
       requiresApproval: false,
+      velocity: withVelocity?.velocity ?? null,
     };
   }
 

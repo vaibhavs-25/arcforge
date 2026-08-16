@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type postgres from 'postgres';
+import { computeArtifactHash } from '../common/artifactHash.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -18,6 +19,7 @@ export interface VersionRow {
   invocation_method: Record<string, unknown>;
   maintenance_status: string;
   changelog: string | null;
+  artifact_hash: string | null;
   created_at: Date;
 }
 
@@ -43,6 +45,14 @@ export async function createVersion(
   sql: postgres.Sql,
   input: CreateVersionInput,
 ): Promise<VersionRow> {
+  // Hash the security-relevant definition so approvals can bind to this exact
+  // artifact. Any later change to the endpoint, body shape, or schema yields a
+  // different hash and voids a prior approval.
+  const artifactHash = computeArtifactHash({
+    invocationMethod: input.invocationMethod,
+    inputSchema: input.inputSchema,
+  });
+
   // Determine the next version number in a single atomic operation.
   // Uses a subquery to find max existing version_number for this capability.
   const rows = await sql<VersionRow[]>`
@@ -53,7 +63,8 @@ export async function createVersion(
       output_schema,
       invocation_method,
       changelog,
-      maintenance_status
+      maintenance_status,
+      artifact_hash
     ) VALUES (
       ${input.capabilityId},
       COALESCE(
@@ -64,17 +75,20 @@ export async function createVersion(
       ${JSON.stringify(input.outputSchema)}::jsonb,
       ${JSON.stringify(input.invocationMethod)}::jsonb,
       ${input.changelog ?? null},
-      'active'
+      'active',
+      ${artifactHash}
     )
     RETURNING *
   `;
 
   const version = rows[0];
 
-  // Update the capability's current_version to the newly created version number
+  // Update the capability's current_version + mirror the artifact hash.
   await sql`
     UPDATE capabilities
-    SET current_version = ${version.version_number}, updated_at = NOW()
+    SET current_version = ${version.version_number},
+        artifact_hash = ${artifactHash},
+        updated_at = NOW()
     WHERE id = ${input.capabilityId}
   `;
 

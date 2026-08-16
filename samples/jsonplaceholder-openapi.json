@@ -1,0 +1,486 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "JSONPlaceholder API",
+    "version": "1.0.0",
+    "description": "Free fake REST API for testing and prototyping. Provides typical CRUD operations on posts, comments, users, todos, albums, and photos."
+  },
+  "servers": [
+    {
+      "url": "https://jsonplaceholder.typicode.com",
+      "description": "Public JSONPlaceholder server"
+    }
+  ],
+  "paths": {
+    "/posts": {
+      "get": {
+        "operationId": "listPosts",
+        "summary": "List all posts",
+        "description": "Retrieve all posts from the JSONPlaceholder API. Supports filtering by userId via query parameter.",
+        "tags": ["Posts"],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "query",
+            "required": false,
+            "description": "Filter posts by user ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A list of posts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Post"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPost",
+        "summary": "Create a new post",
+        "description": "Create a new post resource. Note: JSONPlaceholder fakes creation and returns the object with a generated ID.",
+        "tags": ["Posts"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePostRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/posts/{postId}": {
+      "get": {
+        "operationId": "getPost",
+        "summary": "Get a single post by ID",
+        "description": "Retrieve a specific post by its unique numeric identifier.",
+        "tags": ["Posts"],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the post",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A single post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Post not found"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updatePost",
+        "summary": "Replace a post",
+        "description": "Replace an existing post entirely with the provided data.",
+        "tags": ["Posts"],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePostRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePost",
+        "summary": "Delete a post",
+        "description": "Delete a post by its ID. JSONPlaceholder fakes the deletion and returns an empty object.",
+        "tags": ["Posts"],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Post deleted successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/posts/{postId}/comments": {
+      "get": {
+        "operationId": "getPostComments",
+        "summary": "Get comments for a post",
+        "description": "Retrieve all comments associated with a specific post.",
+        "tags": ["Comments"],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A list of comments for the post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Comment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "operationId": "listUsers",
+        "summary": "List all users",
+        "description": "Retrieve all users from the JSONPlaceholder API.",
+        "tags": ["Users"],
+        "responses": {
+          "200": {
+            "description": "A list of users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{userId}": {
+      "get": {
+        "operationId": "getUser",
+        "summary": "Get a single user by ID",
+        "description": "Retrieve a specific user by their unique numeric identifier.",
+        "tags": ["Users"],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A single user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found"
+          }
+        }
+      }
+    },
+    "/todos": {
+      "get": {
+        "operationId": "listTodos",
+        "summary": "List all todos",
+        "description": "Retrieve all to-do items. Supports filtering by userId and completed status.",
+        "tags": ["Todos"],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "completed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A list of todos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Todo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/todos/{todoId}": {
+      "get": {
+        "operationId": "getTodo",
+        "summary": "Get a single todo by ID",
+        "description": "Retrieve a specific to-do item by its unique numeric identifier.",
+        "tags": ["Todos"],
+        "parameters": [
+          {
+            "name": "todoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A single todo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Todo"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Post": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "description": "ID of the user who authored the post"
+          },
+          "id": {
+            "type": "integer",
+            "description": "Unique post identifier"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the post"
+          },
+          "body": {
+            "type": "string",
+            "description": "Body content of the post"
+          }
+        },
+        "required": ["userId", "id", "title", "body"]
+      },
+      "CreatePostRequest": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "description": "ID of the user creating the post"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the post"
+          },
+          "body": {
+            "type": "string",
+            "description": "Body content of the post"
+          }
+        },
+        "required": ["userId", "title", "body"]
+      },
+      "Comment": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "description": "ID of the post this comment belongs to"
+          },
+          "id": {
+            "type": "integer",
+            "description": "Unique comment identifier"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name/title of the comment"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Email of the commenter"
+          },
+          "body": {
+            "type": "string",
+            "description": "Comment body text"
+          }
+        },
+        "required": ["postId", "id", "name", "email", "body"]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": { "type": "string" },
+              "suite": { "type": "string" },
+              "city": { "type": "string" },
+              "zipcode": { "type": "string" },
+              "geo": {
+                "type": "object",
+                "properties": {
+                  "lat": { "type": "string" },
+                  "lng": { "type": "string" }
+                }
+              }
+            }
+          },
+          "phone": {
+            "type": "string"
+          },
+          "website": {
+            "type": "string"
+          },
+          "company": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "catchPhrase": { "type": "string" },
+              "bs": { "type": "string" }
+            }
+          }
+        },
+        "required": ["id", "name", "username", "email"]
+      },
+      "Todo": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "description": "ID of the user this todo belongs to"
+          },
+          "id": {
+            "type": "integer",
+            "description": "Unique todo identifier"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the to-do item"
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "Whether the to-do is completed"
+          }
+        },
+        "required": ["userId", "id", "title", "completed"]
+      }
+    }
+  }
+}

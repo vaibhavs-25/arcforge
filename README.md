@@ -131,3 +131,13 @@ tests/            unit + property-based tests (vitest, fast-check)
 - **Governance is in the request path** — a denied call is stopped before it reaches the real API, not cleaned up after.
 - **Synchronous generation** — `generateSync` turns a spec into a registered capability in one request (no build step).
 - **Form-encoding support** — handles `application/x-www-form-urlencoded` APIs like Stripe and Twilio, not just JSON.
+
+## Hardening (from community security feedback)
+
+After sharing an early version, engineers pressure-tested the design and found real gaps. These are now implemented:
+
+- **Approvals bound to an artifact hash** — an approval is tied to a hash of the exact tool (endpoint + body shape + input schema + credential scope). If the tool is re-registered or changed, the hash no longer matches and the call stays gated. Closes a time-of-check / time-of-use (TOCTOU) hole where a reviewed tool could silently change semantics.
+- **Velocity / cumulative budgets** — policies can set a rolling-window spend and call-count limit, so many small calls can't slip past a per-transaction cap (e.g. 201 × $49 vs a $50/tx limit).
+- **Idempotency keys** — a repeated key that already succeeded is not re-executed, and the key is forwarded upstream; retries can't double-charge.
+- **Normalized-request evaluation** — policy runs on the canonical parameters that will actually be sent, so a check can't be evaded by encoding tricks or numeric-as-string values.
+- **Credential broker seam** — the caller can pass an opaque reference instead of a secret; the broker resolves it server-side, with a hook for short-lived, service/action/tenant-scoped credentials.
