@@ -46,6 +46,10 @@ export const ErrorCode = {
   // 403
   FORBIDDEN: 'FORBIDDEN',
   POLICY_DENIED: 'POLICY_DENIED',
+  // 403 — actual request exceeded the caller's declared action claim
+  CLAIM_EXCEEDED: 'CLAIM_EXCEEDED',
+  // 400 — a side-effecting capability requires an idempotency key
+  IDEMPOTENCY_REQUIRED: 'IDEMPOTENCY_REQUIRED',
   // 202 / approval gate
   APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
   // 404

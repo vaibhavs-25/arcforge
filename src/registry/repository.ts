@@ -28,6 +28,19 @@ export interface CapabilityRow {
   failed_invocations: number;
   risk_level: string;
   requires_approval: boolean;
+  /**
+   * Opt-in enforcement: when true, a side-effecting call is denied unless it
+   * carries an idempotency key, so a looped/retried agent cannot double-execute.
+   * Default false (migration 007); unset on older rows reads as falsy.
+   */
+  requires_idempotency_key?: boolean;
+  /**
+   * Opt-in posture: when true, a call to this capability that matches no allow
+   * policy (NO_POLICY) is denied rather than allowed through. Default false
+   * (migration 007). The global POLICY_DEFAULT_DENY env flag has the same effect
+   * for every capability.
+   */
+  default_deny?: boolean;
   created_at: Date;
   updated_at: Date;
 }

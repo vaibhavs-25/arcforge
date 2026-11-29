@@ -263,5 +263,15 @@ CREATE TABLE IF NOT EXISTS approvals (
 CREATE INDEX IF NOT EXISTS idx_approvals_lookup
     ON approvals(capability_id, artifact_hash)
     WHERE status = 'approved';`
+  },
+  {
+    name: '007_capability_enforcement_flags.sql',
+    sql: `-- Opt-in, per-capability enforcement flags (default off: existing behavior
+-- unchanged). requires_idempotency_key: deny a side-effecting call with no
+-- idempotency key. default_deny: deny a call that matched no allow policy
+-- (default-deny posture); the POLICY_DEFAULT_DENY env flag does this globally.
+ALTER TABLE capabilities
+  ADD COLUMN IF NOT EXISTS requires_idempotency_key BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS default_deny             BOOLEAN NOT NULL DEFAULT false;`
   }
 ];

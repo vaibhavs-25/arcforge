@@ -28,11 +28,23 @@ export interface PolicyRow {
 /**
  * A single ABAC condition.
  * The `field` is a dot-path into the invocation parameters (e.g. "amount").
- * Operators: eq, neq, lt, lte, gt, gte, in, not_in
+ * Operators: eq, neq, lt, lte, gt, gte, in, not_in, host_in, not_host_in,
+ *            domain_in, not_domain_in
+ *   - host_in:       value is a URL; its host must be (or be a subdomain of) one
+ *                    of the allowed domains. Allowlists a URL argument (redirect,
+ *                    webhook).
+ *   - not_host_in:   negation of host_in; matches when the host is NOT allowed.
+ *                    Fails closed (matches) on an unparseable URL, so it is safe
+ *                    for deny-style policies.
+ *   - domain_in:     value is an email; its domain must be (or be a subdomain of)
+ *                    one of the allowed domains. Allowlists a recipient address.
+ *   - not_domain_in: negation of domain_in, with the same fail-closed behavior.
  */
 export interface PolicyCondition {
   field: string;
-  operator: 'eq' | 'neq' | 'lt' | 'lte' | 'gt' | 'gte' | 'in' | 'not_in';
+  operator:
+    | 'eq' | 'neq' | 'lt' | 'lte' | 'gt' | 'gte' | 'in' | 'not_in'
+    | 'host_in' | 'not_host_in' | 'domain_in' | 'not_domain_in';
   value: unknown;
 }
 

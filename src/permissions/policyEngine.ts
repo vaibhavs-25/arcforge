@@ -208,29 +208,110 @@ function evaluateSingleCondition(
       return actualValue === conditionValue;
     case 'neq':
       return actualValue !== conditionValue;
-    case 'lt': {
-      const a = asNumber(actualValue), b = asNumber(conditionValue);
-      return a !== null && b !== null ? a < b : false;
-    }
-    case 'lte': {
-      const a = asNumber(actualValue), b = asNumber(conditionValue);
-      return a !== null && b !== null ? a <= b : false;
-    }
-    case 'gt': {
-      const a = asNumber(actualValue), b = asNumber(conditionValue);
-      return a !== null && b !== null ? a > b : false;
-    }
-    case 'gte': {
-      const a = asNumber(actualValue), b = asNumber(conditionValue);
-      return a !== null && b !== null ? a >= b : false;
-    }
+    case 'lt':
+    case 'lte':
+    case 'gt':
+    case 'gte':
+      return compareOrdering(condition.operator, actualValue, conditionValue);
     case 'in':
       return Array.isArray(conditionValue) && conditionValue.includes(actualValue);
     case 'not_in':
       return Array.isArray(conditionValue) && !conditionValue.includes(actualValue);
+    case 'host_in':
+      return hostAllowed(actualValue, conditionValue);
+    case 'not_host_in':
+      // Deny-style negation: true when the URL host is NOT in the allowlist. An
+      // unparseable URL or a malformed allowlist counts as not-allowed, so a deny
+      // policy using this operator fires (fail closed).
+      return !hostAllowed(actualValue, conditionValue);
+    case 'domain_in':
+      return domainAllowed(actualValue, conditionValue);
+    case 'not_domain_in':
+      // Deny-style negation of domain_in, with the same fail-closed behavior.
+      return !domainAllowed(actualValue, conditionValue);
     default:
       return false;
   }
+}
+
+/**
+ * Coerce a value for ordering comparisons, preserving non-finite numerics so a
+ * numeric guardrail cannot be bypassed by Infinity/-Infinity/NaN. Returns a
+ * finite number, +/-Infinity, or NaN for a numeric-looking value, and null only
+ * for a genuinely non-numeric value (e.g. "abc", an object, a boolean), which
+ * keeps the prior behavior for those.
+ */
+function toComparable(value: unknown): number | null {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const t = value.trim();
+    if (t === '') return null;
+    if (/^-?infinity$/i.test(t)) return t.startsWith('-') ? -Infinity : Infinity;
+    if (/^nan$/i.test(t)) return NaN;
+    const n = Number(t);
+    return Number.isNaN(n) ? null : n; // a non-numeric string stays null (unchanged)
+  }
+  return null;
+}
+
+/**
+ * Ordering comparison (lt/lte/gt/gte) that fails closed on a non-finite actual
+ * value. The threshold must be a finite authored number. A NaN actual cannot be
+ * proven within an upper bound (lt/lte -> false) and is treated as over a lower
+ * bound (gt/gte -> true), so neither an allow upper-bound nor a deny lower-bound
+ * can be slipped past with a non-finite value. Infinity and -Infinity compare
+ * naturally (Infinity > n, Infinity not <= n, -Infinity <= n, etc.).
+ */
+function compareOrdering(op: string, actualValue: unknown, conditionValue: unknown): boolean {
+  const a = toComparable(actualValue);
+  const b = asNumber(conditionValue); // threshold must be a finite number
+  if (a === null || b === null) return false;
+  if (Number.isNaN(a)) return op === 'gt' || op === 'gte';
+  switch (op) {
+    case 'lt': return a < b;
+    case 'lte': return a <= b;
+    case 'gt': return a > b;
+    case 'gte': return a >= b;
+    default: return false;
+  }
+}
+
+/**
+ * True when a URL argument's host equals, or is a subdomain of, one of the
+ * allowed domains. The leading dot in the suffix check lets hooks.example.com
+ * match example.com while rejecting notexample.com. Fails closed (false) when
+ * the value is not a parseable URL or the allowlist is not an array.
+ */
+function hostAllowed(actualValue: unknown, conditionValue: unknown): boolean {
+  if (!Array.isArray(conditionValue)) return false;
+  let host: string;
+  try {
+    host = new URL(String(actualValue)).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return conditionValue.some((d) => {
+    const dom = String(d).toLowerCase();
+    return host === dom || host.endsWith('.' + dom);
+  });
+}
+
+/**
+ * True when an email argument's domain equals, or is a subdomain of, one of the
+ * allowed domains, with the same dot-boundary rule as hostAllowed. Fails closed
+ * when the value has no '@' or the allowlist is not an array.
+ */
+function domainAllowed(actualValue: unknown, conditionValue: unknown): boolean {
+  if (!Array.isArray(conditionValue)) return false;
+  const raw = String(actualValue);
+  const at = raw.lastIndexOf('@');
+  if (at < 0) return false;
+  const domain = raw.slice(at + 1).toLowerCase();
+  if (domain === '') return false;
+  return conditionValue.some((d) => {
+    const dom = String(d).toLowerCase();
+    return domain === dom || domain.endsWith('.' + dom);
+  });
 }
 
 /**

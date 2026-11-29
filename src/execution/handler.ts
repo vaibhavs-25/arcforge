@@ -176,10 +176,23 @@ export async function handler(
     }
 
     // 4. Evaluate permission policy (Permission Engine — Module 5)
-    //    agentId is the caller's agent identifier, passed in the request body or
-    //    derived from the auth context when not provided.
-    const agentIdentifier: string = (body['agentId'] as string | undefined)
-      ?? authContext.identityId;
+    //    The identity used to SELECT which policies apply must come from the
+    //    authenticated context, never from the request body. A hijacked or
+    //    prompt-injected agent must not be able to pick a different, laxer
+    //    agent's policies by asserting someone else's id. A body-supplied
+    //    agentId is therefore honored only when it matches the authenticated
+    //    identity; any other value is ignored and logged.
+    //    TODO: support delegated identities here via a verified delegation check
+    //    (signed delegation token), rather than trusting a body field.
+    const claimedAgentId = body['agentId'] as string | undefined;
+    if (claimedAgentId && claimedAgentId !== authContext.identityId) {
+      logger.warn(
+        'execution.agent_id_ignored',
+        'Ignoring body-supplied agentId that does not match the authenticated identity',
+        { claimed_agent_id: claimedAgentId, authenticated_identity: authContext.identityId },
+      );
+    }
+    const agentIdentifier: string = authContext.identityId;
 
     let policyDecisionValue = PolicyDecision.NO_POLICY;
     try {
@@ -296,6 +309,38 @@ export async function handler(
       }
     }
 
+    // 4a. Default-deny posture (opt-in). When enabled, a call that matched no
+    //     allow policy (NO_POLICY) is denied instead of being allowed to proceed,
+    //     flipping the gateway from default-allow to default-deny. OFF by default
+    //     (env POLICY_DEFAULT_DENY=true, or a per-capability default_deny flag) so
+    //     existing behavior and the demo are unchanged. A DENY or satisfied
+    //     APPROVAL_REQUIRED has already been handled above; only NO_POLICY and
+    //     ALLOW reach here, so this affects NO_POLICY alone.
+    const defaultDeny =
+      process.env['POLICY_DEFAULT_DENY'] === 'true' ||
+      capability.default_deny === true;
+    if (defaultDeny && policyDecisionValue === PolicyDecision.NO_POLICY) {
+      logger.warn('execution.default_deny', 'No matching allow policy; denied by default-deny posture', {
+        capability_id: capabilityId,
+        agent_id: agentIdentifier,
+      });
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        agentId: agentIdentifier,
+        versionNumber,
+        status: 'rejected',
+        errorCode: 'POLICY_DENIED',
+        policyDecision: PolicyDecision.DENY,
+        parameters: inputParams,
+      });
+      return jsonResponse(403, buildErrorResponse(
+        ErrorCode.POLICY_DENIED,
+        'No matching allow policy for this call; denied by the default-deny posture.',
+        { requestId, retryEligible: false },
+      ));
+    }
+
     // 4b. Velocity / cumulative budget — stop many small calls slipping past a
     //     per-transaction cap (e.g. 201 x $49 vs a $50/tx limit).
     const callAmount = toNumber(getPath(inputParams, velocityLimit?.amountField ?? '_body.amount')) ?? 0;
@@ -349,6 +394,59 @@ export async function handler(
           version: versionNumber,
           message: 'Already processed for this idempotency key; not re-executed.',
         });
+      }
+    }
+
+    // 4d. Enforce idempotency for side-effecting capabilities that opt in. A tool
+    //     flagged requires_idempotency_key must not run without a key, so a looped
+    //     or retried agent cannot double-execute a payment/transfer. Opt-in:
+    //     default false, so nothing changes for tools that do not set the flag.
+    if (capability.requires_idempotency_key && !idempotencyKey) {
+      logger.warn('execution.idempotency_required', 'Capability requires an idempotency key but none was provided', {
+        capability_id: capabilityId,
+      });
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        agentId: agentIdentifier,
+        versionNumber,
+        status: 'rejected',
+        errorCode: 'IDEMPOTENCY_REQUIRED',
+        policyDecision: policyDecisionValue,
+        parameters: inputParams,
+      });
+      return jsonResponse(400, buildErrorResponse(
+        'IDEMPOTENCY_REQUIRED',
+        'This capability requires an idempotency key. Provide an Idempotency-Key header or idempotencyKey in the body.',
+        { requestId, retryEligible: false },
+      ));
+    }
+
+    // 4e. Bounded action claim (opt-in). If the caller declared what it intends to
+    //     do (a typed claim: maxAmount, destination), the actual request must not
+    //     exceed that claim (actual <= declared). This catches an agent that
+    //     quietly does more than it announced; the claim is a ceiling, never a
+    //     grant. No claim in the body -> behavior unchanged.
+    const actionClaim = body['claim'];
+    if (actionClaim && typeof actionClaim === 'object' && !Array.isArray(actionClaim)) {
+      const violation = checkActionClaim(actionClaim as Record<string, unknown>, inputParams);
+      if (violation) {
+        logger.warn('execution.claim_exceeded', violation, { capability_id: capabilityId });
+        await insertInvocationRecord(sql, {
+          capabilityId,
+          callerId: authContext.identityId,
+          agentId: agentIdentifier,
+          versionNumber,
+          status: 'rejected',
+          errorCode: 'CLAIM_EXCEEDED',
+          policyDecision: PolicyDecision.DENY,
+          parameters: inputParams,
+        });
+        return jsonResponse(403, buildErrorResponse(
+          'CLAIM_EXCEEDED',
+          violation,
+          { requestId, retryEligible: false },
+        ));
       }
     }
 
@@ -742,6 +840,45 @@ function toNumber(value: unknown): number | null {
   if (typeof value === 'string' && value.trim() !== '') {
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/**
+ * Verify an optional, caller-supplied action claim against the actual request.
+ * The claim is a ceiling the agent declared ("I will spend at most X, to
+ * destination Y"); the real request must not exceed it. Returns a human-readable
+ * reason when the request exceeds the claim, or null when it is within bounds.
+ * A non-finite or missing actual amount against a declared maxAmount fails closed
+ * (toNumber returns null -> treated as exceeding).
+ *
+ * Supported claim fields (all optional):
+ *   - maxAmount:        upper bound the actual amount must not exceed.
+ *   - amountField:      dot-path to the amount in params (default "_body.amount").
+ *   - destination:      exact value the actual destination must equal.
+ *   - destinationField: dot-path to the destination (default "_body.destination").
+ */
+function checkActionClaim(
+  claim: Record<string, unknown>,
+  params: Record<string, unknown>,
+): string | null {
+  if (claim['maxAmount'] !== undefined && claim['maxAmount'] !== null) {
+    const amountField = typeof claim['amountField'] === 'string' ? claim['amountField'] : '_body.amount';
+    const max = toNumber(claim['maxAmount']);
+    const actual = toNumber(getPath(params, amountField));
+    if (max === null) {
+      return 'Invalid action claim: maxAmount is not a finite number.';
+    }
+    if (actual === null || actual > max) {
+      return `Action exceeds the declared claim: ${amountField}=${String(getPath(params, amountField))} is not a finite amount within maxAmount=${max}.`;
+    }
+  }
+  if (claim['destination'] !== undefined && claim['destination'] !== null) {
+    const destinationField = typeof claim['destinationField'] === 'string' ? claim['destinationField'] : '_body.destination';
+    const actualDestination = getPath(params, destinationField);
+    if (actualDestination !== claim['destination']) {
+      return `Action destination '${String(actualDestination)}' does not match the declared claim destination '${String(claim['destination'])}'.`;
+    }
   }
   return null;
 }
