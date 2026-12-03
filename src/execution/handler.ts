@@ -34,6 +34,13 @@ import { normalizeParameters } from '../common/requestNormalizer.js';
 import { getWindowUsage, wouldExceedVelocity, type VelocityLimit } from '../common/velocity.js';
 import { getValidApproval, hasStaleApproval } from '../permissions/approvalRepository.js';
 import { resolveCredential, envCredentialStore } from '../common/credentialBroker.js';
+import {
+  validateClaim,
+  computeClaimDigest,
+  evaluateClaim,
+  type ActionClaim,
+  type ClaimVerdict,
+} from '../common/actionClaim.js';
 
 // ---------------------------------------------------------------------------
 // Lambda handler
@@ -194,6 +201,60 @@ export async function handler(
     }
     const agentIdentifier: string = authContext.identityId;
 
+    // 3b. Bounded action claim (opt-in), v2 — parse + verify the agent's declared
+    //     intent up front, so the approval flow can bind to it and the
+    //     fail-closed "unknown is not match" rule can route an unverifiable claim
+    //     to Review. No claim in the body -> behavior unchanged (claimPresent
+    //     false, no claim check). The claim only ever ADDS restriction.
+    const rawClaim = body['claim'];
+    const claimPresent = rawClaim !== undefined && rawClaim !== null;
+    let claimDigest: string | null = null;
+    let claimVerdict: ClaimVerdict = { kind: 'ok' };
+    if (claimPresent) {
+      const shape = validateClaim(rawClaim);
+      if (!shape.valid) {
+        // A malformed claim is a 400 — we will not guess the agent's intent.
+        logger.warn('execution.claim_malformed', 'Malformed action claim', { capability_id: capabilityId });
+        return jsonResponse(400, buildErrorResponse(
+          ErrorCode.VALIDATION_ERROR,
+          'Malformed action claim',
+          { details: shape.errors, requestId, retryEligible: false },
+        ));
+      }
+      const parsedClaim = rawClaim as ActionClaim;
+      // Canonical SHA-256 of the claim, bound into approvals exactly like the
+      // artifact hash (see approvalRepository) so an approval granted for one
+      // declared intent cannot be replayed for a different one.
+      claimDigest = computeClaimDigest(parsedClaim);
+      // "unknown is not match": present-and-violating -> DENY; cannot-resolve ->
+      // Review. Applied below, after the policy decision resolves.
+      claimVerdict = evaluateClaim(parsedClaim, inputParams);
+    }
+
+    // 3c. Per-capability requires_claim (opt-in). If the capability requires a
+    //     declared claim and none was provided, there is nothing to review, so
+    //     deny with CLAIM_REQUIRED. Optional when the flag is false.
+    if (capability.requires_claim === true && !claimPresent) {
+      logger.warn('execution.claim_required', 'Capability requires a declared action claim but none was provided', {
+        capability_id: capabilityId,
+      });
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        agentId: agentIdentifier,
+        versionNumber,
+        status: 'rejected',
+        errorCode: ErrorCode.CLAIM_REQUIRED,
+        policyDecision: PolicyDecision.DENY,
+        parameters: inputParams,
+      });
+      return jsonResponse(403, buildErrorResponse(
+        ErrorCode.CLAIM_REQUIRED,
+        'This capability requires a declared action claim; none was provided.',
+        { requestId, retryEligible: false },
+      ));
+    }
+
     let policyDecisionValue = PolicyDecision.NO_POLICY;
     try {
       const policyResult = await evaluatePolicy(sql, {
@@ -235,15 +296,19 @@ export async function handler(
         // An approval only counts if it was granted for the tool's CURRENT
         // artifact hash. If the tool changed since approval, no approval matches
         // and we stay gated (fail closed).
+        // The approval must match BOTH the current artifact hash (the exact tool)
+        // and the current claim digest (the exact declared intent). claimDigest
+        // is null when no claim was declared, which matches pre-v2 approvals.
         const approval = await getValidApproval(sql, {
           capabilityId,
           agentId: agentIdentifier,
           artifactHash: currentArtifactHash,
+          claimDigest,
         });
 
         if (approval) {
           policyDecisionValue = PolicyDecision.ALLOW;
-          logger.info('execution.approval_matched', 'Valid approval bound to current artifact hash', {
+          logger.info('execution.approval_matched', 'Valid approval bound to current artifact hash and claim digest', {
             capability_id: capabilityId,
             approval_id: approval.id,
           });
@@ -253,6 +318,7 @@ export async function handler(
             capabilityId,
             agentId: agentIdentifier,
             currentHash: currentArtifactHash,
+            currentClaimDigest: claimDigest,
           });
           const reason = stale
             ? 'This tool has changed since it was last approved; the prior approval is stale. Re-approval is required.'
@@ -275,6 +341,8 @@ export async function handler(
             requiresApproval: true,
             staleApproval: stale,
             artifactHash: currentArtifactHash,
+            // The approver must bind this exact declared intent, not just the tool.
+            claimDigest,
             matchedPolicyId: policyResult.matchedPolicyId,
           });
         }
@@ -446,31 +514,74 @@ export async function handler(
       ));
     }
 
-    // 4e. Bounded action claim (opt-in). If the caller declared what it intends to
-    //     do (a typed claim: maxAmount, destination), the actual request must not
-    //     exceed that claim (actual <= declared). This catches an agent that
-    //     quietly does more than it announced; the claim is a ceiling, never a
-    //     grant. No claim in the body -> behavior unchanged.
-    const actionClaim = body['claim'];
-    if (actionClaim && typeof actionClaim === 'object' && !Array.isArray(actionClaim)) {
-      const violation = checkActionClaim(actionClaim as Record<string, unknown>, inputParams);
-      if (violation) {
-        logger.warn('execution.claim_exceeded', violation, { capability_id: capabilityId });
+    // 4e. Bounded action claim (opt-in), v2 — apply the declared claim's verdict
+    //     against the actual request. The claim only ever ADDS restriction
+    //     (deny/review); a fully-satisfied claim does NOT by itself force ALLOW,
+    //     so the rest of the pipeline above still governs. Fail-closed rule
+    //     ("unknown is not match"):
+    //       - violation    (a constrained field is present and breaks the claim)
+    //                      -> hard DENY with CLAIM_EXCEEDED.
+    //       - unverifiable (a constrained field cannot be resolved at all)
+    //                      -> route to the non-executing Review tier, never ALLOW.
+    if (claimPresent && claimVerdict.kind === 'violation') {
+      logger.warn('execution.claim_exceeded', claimVerdict.reason, { capability_id: capabilityId });
+      await insertInvocationRecord(sql, {
+        capabilityId,
+        callerId: authContext.identityId,
+        agentId: agentIdentifier,
+        versionNumber,
+        status: 'rejected',
+        errorCode: ErrorCode.CLAIM_EXCEEDED,
+        policyDecision: PolicyDecision.DENY,
+        parameters: inputParams,
+      });
+      return jsonResponse(403, buildErrorResponse(
+        ErrorCode.CLAIM_EXCEEDED,
+        claimVerdict.reason,
+        { requestId, retryEligible: false },
+      ));
+    }
+
+    if (claimPresent && claimVerdict.kind === 'unverifiable') {
+      // We cannot even compare the claimed field to the request, so we will not
+      // silently pass. Route to Review (APPROVAL_REQUIRED). A human can approve
+      // this exact declared intent; the approval binds the claim digest, so it
+      // will not satisfy a different claim later. If the policy path above already
+      // matched an approval bound to this claim digest, getValidApproval matches
+      // again here and the call proceeds (a human reviewed this intent).
+      const approval = await getValidApproval(sql, {
+        capabilityId,
+        agentId: agentIdentifier,
+        artifactHash: currentArtifactHash,
+        claimDigest,
+      });
+      if (!approval) {
+        const stale = await hasStaleApproval(sql, {
+          capabilityId,
+          agentId: agentIdentifier,
+          currentHash: currentArtifactHash,
+          currentClaimDigest: claimDigest,
+        });
+        logger.warn('execution.claim_unverifiable', claimVerdict.reason, { capability_id: capabilityId });
         await insertInvocationRecord(sql, {
           capabilityId,
           callerId: authContext.identityId,
           agentId: agentIdentifier,
           versionNumber,
           status: 'rejected',
-          errorCode: 'CLAIM_EXCEEDED',
-          policyDecision: PolicyDecision.DENY,
+          errorCode: ErrorCode.APPROVAL_REQUIRED,
+          policyDecision: PolicyDecision.APPROVAL_REQUIRED,
           parameters: inputParams,
         });
-        return jsonResponse(403, buildErrorResponse(
-          'CLAIM_EXCEEDED',
-          violation,
-          { requestId, retryEligible: false },
-        ));
+        return jsonResponse(202, {
+          status: 'approval_required',
+          message: `Action claim is unverifiable and was routed to review: ${claimVerdict.reason}`,
+          capabilityId,
+          requiresApproval: true,
+          staleApproval: stale,
+          artifactHash: currentArtifactHash,
+          claimDigest,
+        });
       }
     }
 
@@ -864,45 +975,6 @@ function toNumber(value: unknown): number | null {
   if (typeof value === 'string' && value.trim() !== '') {
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
-
-/**
- * Verify an optional, caller-supplied action claim against the actual request.
- * The claim is a ceiling the agent declared ("I will spend at most X, to
- * destination Y"); the real request must not exceed it. Returns a human-readable
- * reason when the request exceeds the claim, or null when it is within bounds.
- * A non-finite or missing actual amount against a declared maxAmount fails closed
- * (toNumber returns null -> treated as exceeding).
- *
- * Supported claim fields (all optional):
- *   - maxAmount:        upper bound the actual amount must not exceed.
- *   - amountField:      dot-path to the amount in params (default "_body.amount").
- *   - destination:      exact value the actual destination must equal.
- *   - destinationField: dot-path to the destination (default "_body.destination").
- */
-function checkActionClaim(
-  claim: Record<string, unknown>,
-  params: Record<string, unknown>,
-): string | null {
-  if (claim['maxAmount'] !== undefined && claim['maxAmount'] !== null) {
-    const amountField = typeof claim['amountField'] === 'string' ? claim['amountField'] : '_body.amount';
-    const max = toNumber(claim['maxAmount']);
-    const actual = toNumber(getPath(params, amountField));
-    if (max === null) {
-      return 'Invalid action claim: maxAmount is not a finite number.';
-    }
-    if (actual === null || actual > max) {
-      return `Action exceeds the declared claim: ${amountField}=${String(getPath(params, amountField))} is not a finite amount within maxAmount=${max}.`;
-    }
-  }
-  if (claim['destination'] !== undefined && claim['destination'] !== null) {
-    const destinationField = typeof claim['destinationField'] === 'string' ? claim['destinationField'] : '_body.destination';
-    const actualDestination = getPath(params, destinationField);
-    if (actualDestination !== claim['destination']) {
-      return `Action destination '${String(actualDestination)}' does not match the declared claim destination '${String(claim['destination'])}'.`;
-    }
   }
   return null;
 }

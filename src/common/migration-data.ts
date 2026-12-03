@@ -283,5 +283,24 @@ ALTER TABLE capabilities
 -- Default false, so a capability with neither flag is denied under the new posture.
 ALTER TABLE capabilities
   ADD COLUMN IF NOT EXISTS default_allow BOOLEAN NOT NULL DEFAULT false;`
+  },
+  {
+    name: '009_bounded_action_claims_v2.sql',
+    sql: `-- Bounded action claims v2 (opt-in, additive). requires_claim: when true a
+-- call to this capability must carry a declared claim in its body; without one
+-- the gateway cannot review the agent's intent and denies with CLAIM_REQUIRED.
+-- Default false, mirroring how 008 added default_allow — a capability that does
+-- not opt in behaves exactly as before.
+ALTER TABLE capabilities
+  ADD COLUMN IF NOT EXISTS requires_claim BOOLEAN NOT NULL DEFAULT false;
+
+-- claim_digest binds an approval to the agent's DECLARED INTENT (the canonical
+-- SHA-256 of the claim) the same way artifact_hash binds it to the exact tool.
+-- An approval granted for one claim therefore does not authorize a different
+-- claim: at execution we re-verify claim_digest alongside artifact_hash, and a
+-- mismatch is a stale/TOCTOU failure. NULL = approval granted without a claim
+-- (backward compatible with existing approvals).
+ALTER TABLE approvals
+  ADD COLUMN IF NOT EXISTS claim_digest VARCHAR(64);`
   }
 ];

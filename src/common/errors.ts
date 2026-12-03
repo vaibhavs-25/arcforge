@@ -48,6 +48,8 @@ export const ErrorCode = {
   POLICY_DENIED: 'POLICY_DENIED',
   // 403 — actual request exceeded the caller's declared action claim
   CLAIM_EXCEEDED: 'CLAIM_EXCEEDED',
+  // 403 — the capability requires a declared action claim but none was provided
+  CLAIM_REQUIRED: 'CLAIM_REQUIRED',
   // 400 — a side-effecting capability requires an idempotency key
   IDEMPOTENCY_REQUIRED: 'IDEMPOTENCY_REQUIRED',
   // 202 / approval gate
