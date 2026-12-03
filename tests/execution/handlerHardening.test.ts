@@ -7,7 +7,9 @@ import type { APIGatewayProxyEvent } from 'aws-lambda';
 //    body-supplied agentId.
 //  - requires_idempotency_key: a side-effecting capability that opts in is denied
 //    without an idempotency key.
-//  - default-deny posture (POLICY_DEFAULT_DENY): NO_POLICY is denied when enabled.
+//  - default-deny posture (now the default): NO_POLICY is denied unless opted out
+//    via a per-capability default_allow flag or the POLICY_DEFAULT_ALLOW env.
+//    default_deny / POLICY_DEFAULT_DENY still force deny (deny beats allow).
 //  - bounded action claims: the actual request must not exceed the declared claim.
 
 vi.mock('../../src/auth/authenticator.js', () => ({
@@ -107,11 +109,13 @@ describe('Execution Proxy Handler - Hardening', () => {
     const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
     (evaluatePolicy as any).mockResolvedValue(ALLOW);
     delete process.env['POLICY_DEFAULT_DENY'];
+    delete process.env['POLICY_DEFAULT_ALLOW'];
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
     delete process.env['POLICY_DEFAULT_DENY'];
+    delete process.env['POLICY_DEFAULT_ALLOW'];
   });
 
   // --- agentId trust ---------------------------------------------------------
@@ -155,9 +159,8 @@ describe('Execution Proxy Handler - Hardening', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  // --- default-deny posture --------------------------------------------------
-  it('denies a NO_POLICY call when POLICY_DEFAULT_DENY is enabled', async () => {
-    process.env['POLICY_DEFAULT_DENY'] = 'true';
+  // --- default-deny posture (now the default) --------------------------------
+  it('denies a NO_POLICY call by default (fail closed, no flags set)', async () => {
     const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
     (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
 
@@ -168,14 +171,16 @@ describe('Execution Proxy Handler - Hardening', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('allows a NO_POLICY call when default-deny is OFF (unchanged default-allow)', async () => {
+  it('still denies a NO_POLICY call when the legacy POLICY_DEFAULT_DENY is enabled', async () => {
+    process.env['POLICY_DEFAULT_DENY'] = 'true';
     const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
     (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
-    okFetch();
 
     const res = await handler(makeEvent({ parameters: {} }));
 
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).error.code).toBe('POLICY_DENIED');
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('denies a NO_POLICY call when the capability sets default_deny, even without the env flag', async () => {
@@ -188,6 +193,85 @@ describe('Execution Proxy Handler - Hardening', () => {
 
     expect(res.statusCode).toBe(403);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  // --- default-allow opt-out -------------------------------------------------
+  it('allows a NO_POLICY call when the capability sets default_allow (opt-out)', async () => {
+    const { getCapabilityById } = await import('../../src/registry/repository.js');
+    (getCapabilityById as any).mockResolvedValueOnce({ ...baseCapability, default_allow: true });
+    const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
+    (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
+    okFetch();
+
+    const res = await handler(makeEvent({ parameters: {} }));
+
+    expect(res.statusCode).toBe(200);
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+
+  it('allows a NO_POLICY call when the global POLICY_DEFAULT_ALLOW env is set', async () => {
+    process.env['POLICY_DEFAULT_ALLOW'] = 'true';
+    const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
+    (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
+    okFetch();
+
+    const res = await handler(makeEvent({ parameters: {} }));
+
+    expect(res.statusCode).toBe(200);
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+
+  // --- precedence: deny beats allow ------------------------------------------
+  it('denies when default_deny and default_allow are both set (deny beats allow)', async () => {
+    const { getCapabilityById } = await import('../../src/registry/repository.js');
+    (getCapabilityById as any).mockResolvedValueOnce({ ...baseCapability, default_deny: true, default_allow: true });
+    const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
+    (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
+
+    const res = await handler(makeEvent({ parameters: {} }));
+
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).error.code).toBe('POLICY_DENIED');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('denies when default_deny is set even if POLICY_DEFAULT_ALLOW env is on (deny beats allow)', async () => {
+    process.env['POLICY_DEFAULT_ALLOW'] = 'true';
+    const { getCapabilityById } = await import('../../src/registry/repository.js');
+    (getCapabilityById as any).mockResolvedValueOnce({ ...baseCapability, default_deny: true });
+    const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
+    (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
+
+    const res = await handler(makeEvent({ parameters: {} }));
+
+    expect(res.statusCode).toBe(403);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('denies when POLICY_DEFAULT_DENY and POLICY_DEFAULT_ALLOW are both set (deny wins)', async () => {
+    process.env['POLICY_DEFAULT_DENY'] = 'true';
+    process.env['POLICY_DEFAULT_ALLOW'] = 'true';
+    const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
+    (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
+
+    const res = await handler(makeEvent({ parameters: {} }));
+
+    expect(res.statusCode).toBe(403);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('per-capability default_allow proceeds even when POLICY_DEFAULT_ALLOW env is unset', async () => {
+    // Confirms the per-capability flag stands on its own, not reliant on the env.
+    const { getCapabilityById } = await import('../../src/registry/repository.js');
+    (getCapabilityById as any).mockResolvedValueOnce({ ...baseCapability, default_allow: true });
+    const { evaluatePolicy } = await import('../../src/permissions/policyEngine.js');
+    (evaluatePolicy as any).mockResolvedValueOnce(NO_POLICY);
+    okFetch();
+
+    const res = await handler(makeEvent({ parameters: {} }));
+
+    expect(res.statusCode).toBe(200);
+    expect(mockFetch).toHaveBeenCalledOnce();
   });
 
   // --- bounded action claims -------------------------------------------------

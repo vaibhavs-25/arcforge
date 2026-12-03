@@ -38,9 +38,18 @@ export interface CapabilityRow {
    * Opt-in posture: when true, a call to this capability that matches no allow
    * policy (NO_POLICY) is denied rather than allowed through. Default false
    * (migration 007). The global POLICY_DEFAULT_DENY env flag has the same effect
-   * for every capability.
+   * for every capability. default_deny always wins over default_allow (deny beats
+   * allow).
    */
   default_deny?: boolean;
+  /**
+   * Opt-out of the default-deny posture: when true, a call to this capability
+   * that matches no allow policy (NO_POLICY) PROCEEDS instead of being denied.
+   * Default false (migration 008). The global POLICY_DEFAULT_ALLOW env flag has
+   * the same effect for every capability; a per-capability default_allow wins
+   * over the env flag, and default_deny overrides both (deny beats allow).
+   */
+  default_allow?: boolean;
   created_at: Date;
   updated_at: Date;
 }

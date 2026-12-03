@@ -309,36 +309,60 @@ export async function handler(
       }
     }
 
-    // 4a. Default-deny posture (opt-in). When enabled, a call that matched no
-    //     allow policy (NO_POLICY) is denied instead of being allowed to proceed,
-    //     flipping the gateway from default-allow to default-deny. OFF by default
-    //     (env POLICY_DEFAULT_DENY=true, or a per-capability default_deny flag) so
-    //     existing behavior and the demo are unchanged. A DENY or satisfied
-    //     APPROVAL_REQUIRED has already been handled above; only NO_POLICY and
-    //     ALLOW reach here, so this affects NO_POLICY alone.
-    const defaultDeny =
-      process.env['POLICY_DEFAULT_DENY'] === 'true' ||
-      capability.default_deny === true;
-    if (defaultDeny && policyDecisionValue === PolicyDecision.NO_POLICY) {
-      logger.warn('execution.default_deny', 'No matching allow policy; denied by default-deny posture', {
+    // 4a. Default posture for an unmatched call (NO_POLICY). The gateway now
+    //     fails CLOSED: a call that matched no allow policy is DENIED by default,
+    //     inverting the earlier default-allow behavior so a tool with no policy
+    //     authored for it cannot be invoked by accident. A DENY or a satisfied
+    //     APPROVAL_REQUIRED was already handled above; only NO_POLICY and ALLOW
+    //     reach here, so this governs NO_POLICY alone (ALLOW always proceeds).
+    //
+    //     Opt out to default-allow where a no-policy call must still proceed
+    //     (e.g. the containment demo / seeded capabilities): set the
+    //     per-capability `default_allow` flag, or the global env
+    //     `POLICY_DEFAULT_ALLOW=true`.
+    //
+    //     Precedence (deny beats allow; per-capability flag wins over env):
+    //       1. Forced deny — capability.default_deny, or the legacy
+    //          POLICY_DEFAULT_DENY env — always denies, overriding any allow.
+    //       2. Per-capability allow — default_allow=true proceeds.
+    //       3. Env allow — POLICY_DEFAULT_ALLOW=true proceeds when the capability
+    //          sets no allow override.
+    //       4. Otherwise — deny (fail-closed default).
+    if (policyDecisionValue === PolicyDecision.NO_POLICY) {
+      const forcedDeny =
+        capability.default_deny === true ||
+        process.env['POLICY_DEFAULT_DENY'] === 'true';
+      const allowOptOut =
+        !forcedDeny &&
+        (capability.default_allow === true ||
+          process.env['POLICY_DEFAULT_ALLOW'] === 'true');
+
+      if (!allowOptOut) {
+        logger.warn('execution.default_deny', 'No matching allow policy; denied by default-deny posture', {
+          capability_id: capabilityId,
+          agent_id: agentIdentifier,
+        });
+        await insertInvocationRecord(sql, {
+          capabilityId,
+          callerId: authContext.identityId,
+          agentId: agentIdentifier,
+          versionNumber,
+          status: 'rejected',
+          errorCode: 'POLICY_DENIED',
+          policyDecision: PolicyDecision.DENY,
+          parameters: inputParams,
+        });
+        return jsonResponse(403, buildErrorResponse(
+          ErrorCode.POLICY_DENIED,
+          'No matching allow policy for this call; denied by the default-deny posture.',
+          { requestId, retryEligible: false },
+        ));
+      }
+
+      logger.info('execution.default_allow', 'No matching allow policy; proceeding under default-allow opt-out', {
         capability_id: capabilityId,
         agent_id: agentIdentifier,
       });
-      await insertInvocationRecord(sql, {
-        capabilityId,
-        callerId: authContext.identityId,
-        agentId: agentIdentifier,
-        versionNumber,
-        status: 'rejected',
-        errorCode: 'POLICY_DENIED',
-        policyDecision: PolicyDecision.DENY,
-        parameters: inputParams,
-      });
-      return jsonResponse(403, buildErrorResponse(
-        ErrorCode.POLICY_DENIED,
-        'No matching allow policy for this call; denied by the default-deny posture.',
-        { requestId, retryEligible: false },
-      ));
     }
 
     // 4b. Velocity / cumulative budget — stop many small calls slipping past a

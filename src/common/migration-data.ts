@@ -273,5 +273,15 @@ CREATE INDEX IF NOT EXISTS idx_approvals_lookup
 ALTER TABLE capabilities
   ADD COLUMN IF NOT EXISTS requires_idempotency_key BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS default_deny             BOOLEAN NOT NULL DEFAULT false;`
+  },
+  {
+    name: '008_default_allow_opt_out.sql',
+    sql: `-- The gateway now fails CLOSED: a call that matches no allow policy (NO_POLICY)
+-- is denied by default. default_allow is the per-capability opt-out that lets a
+-- no-policy call PROCEED (default-allow), mirroring the global POLICY_DEFAULT_ALLOW
+-- env flag. default_deny (migration 007) still overrides it: deny beats allow.
+-- Default false, so a capability with neither flag is denied under the new posture.
+ALTER TABLE capabilities
+  ADD COLUMN IF NOT EXISTS default_allow BOOLEAN NOT NULL DEFAULT false;`
   }
 ];
