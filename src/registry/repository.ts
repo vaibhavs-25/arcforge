@@ -50,6 +50,14 @@ export interface CapabilityRow {
    * over the env flag, and default_deny overrides both (deny beats allow).
    */
   default_allow?: boolean;
+  /**
+   * Opt-in enforcement (bounded action claims v2): when true, a call must carry
+   * a declared `claim` in its body. Without one the gateway cannot review the
+   * agent's intent, so the call is denied with CLAIM_REQUIRED. Default false
+   * (migration 009); unset on older rows reads as falsy, so behavior is
+   * unchanged for capabilities that do not opt in.
+   */
+  requires_claim?: boolean;
   created_at: Date;
   updated_at: Date;
 }
