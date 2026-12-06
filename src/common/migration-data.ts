@@ -302,5 +302,23 @@ ALTER TABLE capabilities
 -- (backward compatible with existing approvals).
 ALTER TABLE approvals
   ADD COLUMN IF NOT EXISTS claim_digest VARCHAR(64);`
+  },
+  {
+    name: '010_server_held_facts.sql',
+    sql: `-- Server-held facts (bounded action claims v2, item 5) — opt-in, additive.
+-- fact_rules carries a per-capability rule set: WHICH facts to resolve from the
+-- customer's system of truth (through a generic FactSource port) and the checks
+-- the request must satisfy against those facts. NULL (the default) means the
+-- fact-verification stage is skipped entirely, so a capability that does not opt
+-- in behaves exactly as before — mirroring how 009 added requires_claim.
+--
+-- Shape (validated/normalized in code, parseFactRules):
+--   [{ "factLookups": [{ "alias", "lookup", "keyField" }],
+--      "checks":      [{ "left": <operand>, "op", "right": <operand> }],
+--      "onUnverifiable": "review" | "deny" }]
+-- where <operand> = { "from": "request"|"context"|"fact"|"const",
+--                     "ref"?: string, "value"?: any }.
+ALTER TABLE capabilities
+  ADD COLUMN IF NOT EXISTS fact_rules JSONB;`
   }
 ];
