@@ -93,7 +93,8 @@ export class RestFactSource implements FactSource {
     }
 
     if (this.notFound.has(res.status)) {
-      return { kind: 'unknown', reason: `resource not found (HTTP ${res.status})` };
+      // A DEFINITIVE not-found: the source answered, the record simply is not there.
+      return { kind: 'unknown', reason: `resource not found (HTTP ${res.status})`, cause: 'not_found' };
     }
     if (res.status === 429 || res.status >= 500) {
       // Rate-limited or server error — transient, retry.

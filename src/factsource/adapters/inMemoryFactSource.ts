@@ -1,11 +1,17 @@
 // ---------------------------------------------------------------------------
-// MockFactSource — an in-memory FactSource for tests and the demo.
+// InMemoryFactSource — a real in-memory FactSource adapter.
 //
-// It implements the generic port with a plain map of key -> facts, plus two
-// knobs to exercise the resolver without a network:
+// It implements the generic port over an in-process map of key -> facts, so a
+// static or config-defined system of truth (a seeded data set, a fixture loaded
+// at startup, a small reference table) can back a lookup id without any network.
+// It is a first-class adapter usable in demos and tests alike, not a test-only
+// stub.
+//
+// Two optional knobs let it stand in for a flaky remote source so the resolver's
+// retry/deadline behavior can be exercised without a network:
 //   - delayMs: respond after a delay (to trip the resolver's deadline).
 //   - script:  a queue of per-call outcomes applied BEFORE the map lookup, so a
-//              test can stage "transient, transient, then success" or a
+//              caller can stage "transient, transient, then success" or a
 //              definitive not-found.
 // ---------------------------------------------------------------------------
 
@@ -17,7 +23,7 @@ import {
   TransientFactError,
 } from '../factSource.js';
 
-export interface MockFactSourceOptions {
+export interface InMemoryFactSourceOptions {
   /** Artificial latency before responding (ms). */
   delayMs?: number;
   /**
@@ -29,14 +35,14 @@ export interface MockFactSourceOptions {
   script?: Array<'transient' | 'notfound'>;
 }
 
-export class MockFactSource implements FactSource {
+export class InMemoryFactSource implements FactSource {
   private readonly data: Map<string, Facts>;
-  private readonly opts: MockFactSourceOptions;
+  private readonly opts: InMemoryFactSourceOptions;
   private calls = 0;
 
   constructor(
     data?: Record<string | number, Facts> | Map<string, Facts>,
-    opts: MockFactSourceOptions = {},
+    opts: InMemoryFactSourceOptions = {},
   ) {
     if (data instanceof Map) {
       this.data = new Map(data);
@@ -69,15 +75,24 @@ export class MockFactSource implements FactSource {
 
     const scripted = this.opts.script?.[n];
     if (scripted === 'transient') {
-      throw new TransientFactError(`mock transient failure on call ${n + 1}`);
+      throw new TransientFactError(`in-memory transient failure on call ${n + 1}`);
     }
     if (scripted === 'notfound') {
-      return { kind: 'unknown', reason: `mock definitive not-found for key '${String(ref.key)}'` };
+      return {
+        kind: 'unknown',
+        reason: `definitive not-found for key '${String(ref.key)}'`,
+        cause: 'not_found',
+      };
     }
 
     const facts = this.data.get(String(ref.key));
     if (!facts) {
-      return { kind: 'unknown', reason: `mock has no facts for key '${String(ref.key)}'` };
+      // The source answered; the key is simply absent — a DEFINITIVE not-found.
+      return {
+        kind: 'unknown',
+        reason: `no facts for key '${String(ref.key)}'`,
+        cause: 'not_found',
+      };
     }
     return { kind: 'facts', facts };
   }

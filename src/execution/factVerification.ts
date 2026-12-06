@@ -20,45 +20,32 @@
 // fails closed rather than silently passing.
 // ---------------------------------------------------------------------------
 
-import { ErrorCode, type ErrorCodeValue } from '../common/errors.js';
+import { ErrorCode } from '../common/errors.js';
 import { evaluateFactChecks, type FactRule } from '../permissions/factRule.js';
-import { FactResolver, type FactSet } from '../factsource/factResolver.js';
+import { type FactResolving, type FactSet } from '../factsource/factResolver.js';
+import type { FactVerdict, FactVerificationInput } from './factVerification.types.js';
 
-export type FactVerdict =
-  | { kind: 'pass' }
-  | { kind: 'deny'; code: ErrorCodeValue; reason: string }
-  | { kind: 'review'; reason: string };
+export type { FactVerdict, FactVerificationInput } from './factVerification.types.js';
 
 // ---------------------------------------------------------------------------
 // Injected resolver (composition seam — keeps the core free of adapters).
 // ---------------------------------------------------------------------------
 
-let injectedResolver: FactResolver | null = null;
+let injectedResolver: FactResolving | null = null;
 
-/** Wire the FactResolver the stage uses (startup, or a test). null disables it. */
-export function setFactResolver(resolver: FactResolver | null): void {
+/** Wire the resolver the stage uses (startup, or a test). null disables it. */
+export function setFactResolver(resolver: FactResolving | null): void {
   injectedResolver = resolver;
 }
 
 /** The currently-wired resolver, or null. */
-export function getFactResolver(): FactResolver | null {
+export function getFactResolver(): FactResolving | null {
   return injectedResolver;
 }
 
 // ---------------------------------------------------------------------------
 // The stage
 // ---------------------------------------------------------------------------
-
-export interface FactVerificationInput {
-  /** The capability's parsed fact rules (already normalized to FactRule[]). */
-  factRules: FactRule[];
-  /** The normalized request params. */
-  params: Record<string, unknown>;
-  /** The caller/auth context exposed to `context` operands. */
-  context: Record<string, unknown>;
-  /** Override the injected resolver (tests). */
-  resolver?: FactResolver | null;
-}
 
 /**
  * Run fact verification for a capability's rules. Deny outranks review; review
@@ -87,7 +74,14 @@ export async function runFactVerification(input: FactVerificationInput): Promise
     }
     if (result.kind === 'unverifiable') {
       if ((rule.onUnverifiable ?? 'review') === 'deny') {
-        return { kind: 'deny', code: ErrorCode.FACT_UNVERIFIABLE, reason: result.reason };
+        // Distinguish a source outage from a definitive not-found / missing
+        // operand: if ANY of this rule's resolved lookups is unknown because the
+        // source could not be reached, report FACT_SOURCE_UNAVAILABLE; otherwise
+        // the fact is simply unverifiable.
+        const code = anyUnavailable(facts)
+          ? ErrorCode.FACT_SOURCE_UNAVAILABLE
+          : ErrorCode.FACT_UNVERIFIABLE;
+        return { kind: 'deny', code, reason: result.reason };
       }
       if (sawReview === null) sawReview = result.reason;
       // keep scanning: a later rule's concrete fail still outranks this review.
@@ -107,4 +101,11 @@ function allUnknown(rule: FactRule): FactSet {
     out[lk.alias] = { kind: 'unknown', reason: 'no fact resolver configured' };
   }
   return out;
+}
+
+/** True when any resolved lookup is unknown because the source was unreachable. */
+function anyUnavailable(facts: FactSet): boolean {
+  return Object.values(facts).some(
+    (f) => f.kind === 'unknown' && f.cause === 'unavailable',
+  );
 }

@@ -54,6 +54,9 @@ export const ErrorCode = {
   FACT_CHECK_FAILED: 'FACT_CHECK_FAILED',
   // 403 — a server-held fact could not be resolved and the rule denies on unverifiable
   FACT_UNVERIFIABLE: 'FACT_UNVERIFIABLE',
+  // 403 — a server-held fact could not be resolved because the system of truth
+  // could not be reached (timeout / exhausted retries), and the rule denies
+  FACT_SOURCE_UNAVAILABLE: 'FACT_SOURCE_UNAVAILABLE',
   // 400 — a side-effecting capability requires an idempotency key
   IDEMPOTENCY_REQUIRED: 'IDEMPOTENCY_REQUIRED',
   // 202 / approval gate

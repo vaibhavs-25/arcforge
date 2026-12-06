@@ -1,19 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { FactResolver } from '../../src/factsource/factResolver.js';
 import { MapFactSourceRegistry } from '../../src/factsource/registry.js';
-import { MockFactSource } from '../../src/factsource/adapters/mockFactSource.js';
+import { InMemoryFactSource } from '../../src/factsource/adapters/inMemoryFactSource.js';
 import type { FactLookup } from '../../src/factsource/factSource.js';
 
 const orderLookup: FactLookup = { alias: 'order', lookup: 'orders', keyField: '_body.order_id' };
 
-function resolverWith(source: MockFactSource, opts = {}) {
+function resolverWith(source: InMemoryFactSource, opts = {}) {
   const registry = new MapFactSourceRegistry({ orders: source });
   return new FactResolver(registry, { timeoutMs: 100, maxRetries: 2, backoffMs: 1, cacheTtlMs: 5000, ...opts });
 }
 
 describe('FactResolver', () => {
   it('serves a cache hit without re-calling the source', async () => {
-    const source = new MockFactSource({ 'ORD-1': { refundable: 500 } });
+    const source = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } });
     const resolver = resolverWith(source);
 
     const first = await resolver.resolve([orderLookup], { _body: { order_id: 'ORD-1' } });
@@ -25,7 +25,7 @@ describe('FactResolver', () => {
   });
 
   it('maps a timeout to unknown', async () => {
-    const source = new MockFactSource({ 'ORD-1': { refundable: 500 } }, { delayMs: 200 });
+    const source = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } }, { delayMs: 200 });
     const resolver = resolverWith(source, { timeoutMs: 20, maxRetries: 0 });
 
     const set = await resolver.resolve([orderLookup], { _body: { order_id: 'ORD-1' } });
@@ -33,7 +33,7 @@ describe('FactResolver', () => {
   });
 
   it('retries a transient failure and then succeeds', async () => {
-    const source = new MockFactSource({ 'ORD-1': { refundable: 500 } }, { script: ['transient'] });
+    const source = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } }, { script: ['transient'] });
     const resolver = resolverWith(source, { maxRetries: 2, backoffMs: 1 });
 
     const set = await resolver.resolve([orderLookup], { _body: { order_id: 'ORD-1' } });
@@ -42,7 +42,7 @@ describe('FactResolver', () => {
   });
 
   it('yields unknown when transient failures exhaust the retries', async () => {
-    const source = new MockFactSource(
+    const source = new InMemoryFactSource(
       { 'ORD-1': { refundable: 500 } },
       { script: ['transient', 'transient', 'transient', 'transient'] },
     );
@@ -50,21 +50,31 @@ describe('FactResolver', () => {
 
     const set = await resolver.resolve([orderLookup], { _body: { order_id: 'ORD-1' } });
     expect(set['order'].kind).toBe('unknown');
+    // Exhausted retries mean the source could not be reached — unavailable.
+    expect(set['order']).toMatchObject({ kind: 'unknown', cause: 'unavailable' });
     expect(source.callCount).toBe(3); // initial + 2 retries
   });
 
-  it('does NOT retry a definitive not-found', async () => {
-    const source = new MockFactSource({ 'ORD-1': { refundable: 500 } }, { script: ['notfound'] });
+  it('maps a timeout to unknown with cause "unavailable"', async () => {
+    const source = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } }, { delayMs: 200 });
+    const resolver = resolverWith(source, { timeoutMs: 20, maxRetries: 0 });
+
+    const set = await resolver.resolve([orderLookup], { _body: { order_id: 'ORD-1' } });
+    expect(set['order']).toMatchObject({ kind: 'unknown', cause: 'unavailable' });
+  });
+
+  it('does NOT retry a definitive not-found (cause "not_found")', async () => {
+    const source = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } }, { script: ['notfound'] });
     const resolver = resolverWith(source, { maxRetries: 3, backoffMs: 1 });
 
     const set = await resolver.resolve([orderLookup], { _body: { order_id: 'ORD-1' } });
-    expect(set['order'].kind).toBe('unknown');
+    expect(set['order']).toMatchObject({ kind: 'unknown', cause: 'not_found' });
     expect(source.callCount).toBe(1); // a 4xx/not-found is final — no retry
   });
 
   it('resolves multiple lookups and keys them by alias', async () => {
-    const orders = new MockFactSource({ 'ORD-1': { refundable: 500 } });
-    const customers = new MockFactSource({ 'CUST-9': { tier: 'gold' } });
+    const orders = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } });
+    const customers = new InMemoryFactSource({ 'CUST-9': { tier: 'gold' } });
     const registry = new MapFactSourceRegistry({ orders, customers });
     const resolver = new FactResolver(registry, { timeoutMs: 100, backoffMs: 1 });
 
@@ -79,7 +89,7 @@ describe('FactResolver', () => {
   });
 
   it('is unknown when the key field is absent from the request', async () => {
-    const source = new MockFactSource({ 'ORD-1': { refundable: 500 } });
+    const source = new InMemoryFactSource({ 'ORD-1': { refundable: 500 } });
     const resolver = resolverWith(source);
 
     const set = await resolver.resolve([orderLookup], { _body: {} });

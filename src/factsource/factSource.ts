@@ -36,11 +36,14 @@ export interface ResourceRef {
  *  - unknown: the resource could not be resolved to facts. This covers a
  *             DEFINITIVE not-found as well as a lookup that could not complete
  *             (timeout, exhausted retries). "unknown is not match": a check that
- *             depends on an unknown fact never silently passes.
+ *             depends on an unknown fact never silently passes. The optional
+ *             `cause` distinguishes a definitive not-found (`'not_found'`) from a
+ *             source that could not be reached (`'unavailable'`), so the stage
+ *             can report a source outage distinctly.
  */
 export type FactLookupResult =
   | { kind: 'facts'; facts: Facts }
-  | { kind: 'unknown'; reason?: string };
+  | { kind: 'unknown'; reason?: string; cause?: 'not_found' | 'unavailable' };
 
 /**
  * The port. An adapter resolves a generic ResourceRef to a generic

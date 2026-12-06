@@ -4,12 +4,12 @@ import type { APIGatewayProxyEvent } from 'aws-lambda';
 import { setFactResolver } from '../../src/execution/factVerification.js';
 import { FactResolver } from '../../src/factsource/factResolver.js';
 import { MapFactSourceRegistry } from '../../src/factsource/registry.js';
-import { MockFactSource } from '../../src/factsource/adapters/mockFactSource.js';
+import { InMemoryFactSource } from '../../src/factsource/adapters/inMemoryFactSource.js';
 import type { FactRule } from '../../src/permissions/factRule.js';
 
 // Server-held facts — handler integration. Mirrors the claims v2 handler test
 // setup (everything mocked; no DB, no network). A FactResolver backed by
-// MockFactSource is injected via setFactResolver.
+// InMemoryFactSource is injected via setFactResolver.
 
 vi.mock('../../src/auth/authenticator.js', () => ({
   authenticateRequest: vi.fn().mockResolvedValue({
@@ -117,9 +117,18 @@ const refundRule: FactRule = {
 };
 
 function withFacts(data: Record<string, Record<string, unknown>>) {
-  const source = new MockFactSource(data as any);
+  const source = new InMemoryFactSource(data as any);
   const registry = new MapFactSourceRegistry({ orders: source });
   setFactResolver(new FactResolver(registry, { timeoutMs: 100, backoffMs: 1 }));
+}
+
+// Wire a resolver whose `orders` source keeps failing transiently, so the
+// resolver exhausts its retries and the order fact resolves to unknown with
+// cause 'unavailable' (a source outage, not a definitive not-found).
+function withUnreachableSource() {
+  const source = new InMemoryFactSource({}, { script: ['transient', 'transient', 'transient'] });
+  const registry = new MapFactSourceRegistry({ orders: source });
+  setFactResolver(new FactResolver(registry, { timeoutMs: 100, backoffMs: 1, maxRetries: 2 }));
 }
 
 describe('Execution Proxy Handler - Server-held facts', () => {
@@ -217,6 +226,22 @@ describe('Execution Proxy Handler - Server-held facts', () => {
 
     expect(res.statusCode).toBe(403);
     expect(JSON.parse(res.body).error.code).toBe('FACT_UNVERIFIABLE');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('denies with FACT_SOURCE_UNAVAILABLE when the source is unreachable and onUnverifiable is "deny"', async () => {
+    const denyRule: FactRule = { ...refundRule, onUnverifiable: 'deny' };
+    const { getCapabilityById } = await import('../../src/registry/repository.js');
+    (getCapabilityById as any).mockResolvedValue({ ...baseCapability, fact_rules: [denyRule] });
+    // The source keeps failing transiently -> retries exhaust -> unavailable.
+    withUnreachableSource();
+
+    const res = await handler(makeEvent({
+      parameters: { _body: { amount: 4000, order_id: 'ORD-1', destination: 'acct_1' } },
+    }));
+
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).error.code).toBe('FACT_SOURCE_UNAVAILABLE');
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });

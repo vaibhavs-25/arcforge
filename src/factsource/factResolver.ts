@@ -29,6 +29,16 @@ import type { FactSourceRegistry } from './registry.js';
 /** The resolved facts for one request, keyed by alias. */
 export type FactSet = Record<string, FactLookupResult>;
 
+/**
+ * The resolving capability the fact-verification stage depends on. The stage is
+ * typed against THIS interface (not the concrete class) so the core can be
+ * composed with any resolver — the real {@link FactResolver}, or a test double —
+ * without importing the concrete implementation.
+ */
+export interface FactResolving {
+  resolve(factLookups: FactLookup[], params: Record<string, unknown>): Promise<FactSet>;
+}
+
 export interface FactResolverOptions {
   /** How long a cached result stays fresh. Default 5000ms. */
   cacheTtlMs?: number;
@@ -48,7 +58,7 @@ interface CacheEntry {
 const delay = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
-export class FactResolver {
+export class FactResolver implements FactResolving {
   private readonly registry: FactSourceRegistry;
   private readonly cacheTtlMs: number;
   private readonly timeoutMs: number;
@@ -132,12 +142,15 @@ export class FactResolver {
     for (;;) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        return { kind: 'unknown', reason: 'fact lookup deadline exceeded' };
+        // The source could not be reached within the deadline — unavailable.
+        return { kind: 'unknown', reason: 'fact lookup deadline exceeded', cause: 'unavailable' };
       }
       try {
         const result = await this.withDeadline(source.resolve(ref), remaining);
         // A `facts` result is success; an `unknown` result is a DEFINITIVE
         // not-found / 4xx — do NOT retry it (that is the adapter's final word).
+        // The adapter owns the `cause` on its `unknown` (e.g. 'not_found'); pass
+        // it through untouched.
         return result;
       } catch (err) {
         const transient = isTransientFailure(err);
@@ -146,7 +159,10 @@ export class FactResolver {
           const reason = transient
             ? `fact lookup failed after ${attempt + 1} attempt(s): ${errMsg(err)}`
             : `fact lookup error: ${errMsg(err)}`;
-          return { kind: 'unknown', reason };
+          // A transient failure that exhausted its retries, or an unexpected
+          // thrown error — either way the source could not be reached, so this
+          // is unavailable (not a definitive not-found).
+          return { kind: 'unknown', reason, cause: 'unavailable' };
         }
         attempt += 1;
         // Linear backoff, but never sleep past the deadline.
