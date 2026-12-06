@@ -41,6 +41,8 @@ import {
   type ActionClaim,
   type ClaimVerdict,
 } from '../common/actionClaim.js';
+import { runFactVerification } from './factVerification.js';
+import { parseFactRules } from '../permissions/factRule.js';
 
 // ---------------------------------------------------------------------------
 // Lambda handler
@@ -579,6 +581,73 @@ export async function handler(
           capabilityId,
           requiresApproval: true,
           staleApproval: stale,
+          artifactHash: currentArtifactHash,
+          claimDigest,
+        });
+      }
+    }
+
+    // 4f. Server-held facts (opt-in, bounded action claims v2 item 5) — verify
+    //     the request against the customer's system of truth through a generic
+    //     FactSource port. Skipped entirely when the capability declares no
+    //     fact_rules (behavior unchanged). The stage only ADDS restriction:
+    //       - a check that fails on resolved values -> DENY (FACT_CHECK_FAILED).
+    //       - a value that cannot be resolved because a fact is unknown -> fail
+    //         closed per the rule's onUnverifiable: Review (APPROVAL_REQUIRED,
+    //         default) or DENY (FACT_UNVERIFIABLE). "unknown is not match".
+    const factRules = parseFactRules(capability.fact_rules);
+    if (factRules.length > 0) {
+      const factVerdict = await runFactVerification({
+        factRules,
+        params: inputParams,
+        context: {
+          caller: {
+            identity_id: authContext.identityId,
+            identity_type: authContext.identityType,
+            tenant_id: authContext.identityId,
+            agent_id: agentIdentifier,
+          },
+        },
+      });
+
+      if (factVerdict.kind === 'deny') {
+        logger.warn('execution.fact_check_failed', factVerdict.reason, { capability_id: capabilityId });
+        await insertInvocationRecord(sql, {
+          capabilityId,
+          callerId: authContext.identityId,
+          agentId: agentIdentifier,
+          versionNumber,
+          status: 'rejected',
+          errorCode: factVerdict.code,
+          policyDecision: PolicyDecision.DENY,
+          parameters: inputParams,
+        });
+        return jsonResponse(403, buildErrorResponse(
+          factVerdict.code,
+          factVerdict.reason,
+          { requestId, retryEligible: false },
+        ));
+      }
+
+      if (factVerdict.kind === 'review') {
+        // A fact could not be verified; we will not silently pass. Route to the
+        // non-executing Review tier exactly like an unverifiable action claim.
+        logger.warn('execution.fact_unverifiable', factVerdict.reason, { capability_id: capabilityId });
+        await insertInvocationRecord(sql, {
+          capabilityId,
+          callerId: authContext.identityId,
+          agentId: agentIdentifier,
+          versionNumber,
+          status: 'rejected',
+          errorCode: ErrorCode.APPROVAL_REQUIRED,
+          policyDecision: PolicyDecision.APPROVAL_REQUIRED,
+          parameters: inputParams,
+        });
+        return jsonResponse(202, {
+          status: 'approval_required',
+          message: `A server-held fact could not be verified and was routed to review: ${factVerdict.reason}`,
+          capabilityId,
+          requiresApproval: true,
           artifactHash: currentArtifactHash,
           claimDigest,
         });

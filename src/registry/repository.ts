@@ -58,6 +58,14 @@ export interface CapabilityRow {
    * unchanged for capabilities that do not opt in.
    */
   requires_claim?: boolean;
+  /**
+   * Opt-in (server-held facts, bounded action claims v2 item 5): a rule set that
+   * verifies the request against the customer's system of truth through a
+   * generic FactSource port. Normalized to FactRule[] by parseFactRules. NULL /
+   * undefined (the default, migration 010) means the fact-verification stage is
+   * skipped, so behavior is unchanged for capabilities that do not opt in.
+   */
+  fact_rules?: unknown;
   created_at: Date;
   updated_at: Date;
 }

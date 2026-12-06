@@ -50,6 +50,10 @@ export const ErrorCode = {
   CLAIM_EXCEEDED: 'CLAIM_EXCEEDED',
   // 403 — the capability requires a declared action claim but none was provided
   CLAIM_REQUIRED: 'CLAIM_REQUIRED',
+  // 403 — the request contradicts a server-held fact (system of truth)
+  FACT_CHECK_FAILED: 'FACT_CHECK_FAILED',
+  // 403 — a server-held fact could not be resolved and the rule denies on unverifiable
+  FACT_UNVERIFIABLE: 'FACT_UNVERIFIABLE',
   // 400 — a side-effecting capability requires an idempotency key
   IDEMPOTENCY_REQUIRED: 'IDEMPOTENCY_REQUIRED',
   // 202 / approval gate

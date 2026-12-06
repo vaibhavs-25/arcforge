@@ -34,6 +34,7 @@ USE_CASE_ROGUE_AGENT.md
 DEMO_SCRIPT_ROGUE_AGENT.md
 STRIPE_TOOLKIT_REPORT.md
 AGENTSECBENCH_REPORT.md
+INJECAGENT_BENCHMARK_REPORT.md
 
 # Local experiments (research reproductions), kept local
 experiments/
