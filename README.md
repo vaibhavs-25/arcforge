@@ -50,6 +50,15 @@ As agents start taking real actions — moving money, calling APIs, touching pro
 
 ---
 
+## Design documentation
+
+- **High-Level Design (HLD):** https://docs.google.com/document/d/1cpr1Cay1F0TLblPCeEqoTvdbK4UewcMH_Ukp5P0ur1g/edit
+- **Low-Level Design (LLD):** https://docs.google.com/document/d/1kNfpmQqgiqxiyVEvt1KtvOkiyT1qkFq7-RQbPYznfUQ/edit
+
+The HLD covers the system overview, architecture, and design principles. The LLD covers the as-built internals: the Arc decision pipeline, the policy model, bounded action claims, server-held fact verification, the data model, and the error taxonomy.
+
+---
+
 ## Features
 
 | Capability | What it does |
