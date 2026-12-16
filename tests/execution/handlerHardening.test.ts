@@ -278,7 +278,7 @@ describe('Execution Proxy Handler - Hardening', () => {
   it('denies when the actual amount exceeds the declared claim', async () => {
     const res = await handler(makeEvent({
       parameters: { _body: { amount: 500 } },
-      claim: { maxAmount: 100 },
+      claim: { bounds: { '_body.amount': { max: 100 } } },
     }));
 
     expect(res.statusCode).toBe(403);
@@ -290,7 +290,7 @@ describe('Execution Proxy Handler - Hardening', () => {
     okFetch();
     const res = await handler(makeEvent({
       parameters: { _body: { amount: 50 } },
-      claim: { maxAmount: 100 },
+      claim: { bounds: { '_body.amount': { max: 100 } } },
     }));
 
     expect(res.statusCode).toBe(200);
@@ -300,7 +300,7 @@ describe('Execution Proxy Handler - Hardening', () => {
   it('denies when the actual destination does not match the declared claim', async () => {
     const res = await handler(makeEvent({
       parameters: { _body: { destination: 'acct_ATTACKER' } },
-      claim: { destination: 'acct_EXPECTED' },
+      claim: { resourceIds: { '_body.destination': 'acct_EXPECTED' } },
     }));
 
     expect(res.statusCode).toBe(403);
@@ -310,7 +310,7 @@ describe('Execution Proxy Handler - Hardening', () => {
   it('denies a non-finite amount against a declared claim (fail closed)', async () => {
     const res = await handler(makeEvent({
       parameters: { _body: { amount: 'Infinity' } },
-      claim: { maxAmount: 100 },
+      claim: { bounds: { '_body.amount': { max: 100 } } },
     }));
 
     expect(res.statusCode).toBe(403);

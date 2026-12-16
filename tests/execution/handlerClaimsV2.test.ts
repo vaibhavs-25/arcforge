@@ -219,8 +219,8 @@ describe('Execution Proxy Handler - Bounded Action Claims v2', () => {
     const { getValidApproval, hasStaleApproval } = await import('../../src/permissions/approvalRepository.js');
 
     // A human approved claim A only; the approval is bound to A's digest.
-    const claimA = { maxAmount: 100 };
-    const claimB = { maxAmount: 200 }; // same shape, different declared intent
+    const claimA = { bounds: { '_body.amount': { max: 100 } } };
+    const claimB = { bounds: { '_body.amount': { max: 200 } } }; // same shape, different declared intent
     const approvedDigest = computeClaimDigest(claimA as any);
 
     (getValidApproval as any).mockImplementation((_sql: unknown, p: { claimDigest?: string | null }) =>
