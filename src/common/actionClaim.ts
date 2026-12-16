@@ -17,10 +17,6 @@
 //   2. The claim digest is bound into approvals exactly like the artifact hash
 //      (see computeClaimDigest + approvalRepository), so an approval granted for
 //      one declared intent cannot be replayed for a different one.
-//
-// v1 compatibility: the original claim fields (maxAmount, amountField,
-// destination, destinationField) keep working unchanged. maxAmount is treated
-// as sugar for a bound carrying only a `max` on the amount field.
 // ---------------------------------------------------------------------------
 
 import Ajv from 'ajv';
@@ -38,26 +34,17 @@ export interface ClaimBound {
 }
 
 /**
- * The typed action claim. Every field is optional. v1 fields (maxAmount,
- * amountField, destination, destinationField) are preserved verbatim.
+ * The typed action claim. Every field is optional.
  */
 export interface ActionClaim {
-  /** v2: the declared action name (declarative; bound into the digest). */
+  /** The declared action name (declarative; bound into the digest). */
   operation?: string;
-  /** v2: expected values at request field paths, e.g. { "_body.order_id": "ORD-789" }. */
+  /** Expected values at request field paths, e.g. { "_body.order_id": "ORD-789" }. */
   resourceIds?: Record<string, string | number | boolean>;
-  /** v2: numeric ranges at request field paths, e.g. { "_body.amount": { max: 5000 } }. */
+  /** Numeric ranges at request field paths, e.g. { "_body.amount": { max: 5000 } }. */
   bounds?: Record<string, ClaimBound>;
-  /** v2: declared risk tier (declarative; bound into the digest). */
+  /** Declared risk tier (declarative; bound into the digest). */
   riskTier?: 'low' | 'medium' | 'high';
-  /** v1: exact value the actual destination must equal. */
-  destination?: string | number | boolean;
-  /** v1: dot-path to the destination (default "_body.destination"). */
-  destinationField?: string;
-  /** v1: upper bound the actual amount must not exceed (sugar for a max bound). */
-  maxAmount?: number | string;
-  /** v1: dot-path to the amount (default "_body.amount"). */
-  amountField?: string;
 }
 
 /**
@@ -96,11 +83,6 @@ const claimSchema = {
       },
     },
     riskTier: { type: 'string', enum: ['low', 'medium', 'high'] },
-    destination: { type: ['string', 'number', 'boolean'] },
-    destinationField: { type: 'string' },
-    // maxAmount accepts a string too, matching v1 which coerced it via toNumber.
-    maxAmount: { type: ['number', 'string'] },
-    amountField: { type: 'string' },
   },
 } as const;
 
@@ -164,25 +146,8 @@ export function evaluateClaim(claim: ActionClaim, params: Record<string, unknown
   const violations: string[] = [];
   const unverifiable: string[] = [];
 
-  // --- Numeric bounds (v2) + maxAmount (v1 sugar: a bound with only `max`) ---
-  const boundsMap: Record<string, ClaimBound> = { ...(claim.bounds ?? {}) };
-  if (claim.maxAmount !== undefined && claim.maxAmount !== null) {
-    const max = toNumber(claim.maxAmount);
-    if (max === null) {
-      // A non-finite declared ceiling is itself invalid; fail closed (v1 parity).
-      violations.push('Invalid action claim: maxAmount is not a finite number.');
-    } else {
-      const amountField = typeof claim.amountField === 'string' ? claim.amountField : '_body.amount';
-      const existing = boundsMap[amountField] ?? {};
-      // If a bound AND maxAmount both target the field, keep the stricter max.
-      boundsMap[amountField] = {
-        ...existing,
-        max: existing.max !== undefined ? Math.min(existing.max, max) : max,
-      };
-    }
-  }
-
-  for (const [field, range] of Object.entries(boundsMap)) {
+  // --- Numeric bounds: min/max at request field paths ---
+  for (const [field, range] of Object.entries(claim.bounds ?? {})) {
     const raw = getPath(params, field);
     if (raw === undefined) {
       // Cannot resolve the field at all -> unknown is NOT a match.
@@ -212,17 +177,6 @@ export function evaluateClaim(claim: ActionClaim, params: Record<string, unknown
     }
     if (!valuesEqual(raw, expected)) {
       violations.push(`Action resourceId '${field}'='${String(raw)}' does not match the declared claim value '${String(expected)}'.`);
-    }
-  }
-
-  // --- Destination (v1): exact match ---
-  if (claim.destination !== undefined && claim.destination !== null) {
-    const field = typeof claim.destinationField === 'string' ? claim.destinationField : '_body.destination';
-    const raw = getPath(params, field);
-    if (raw === undefined) {
-      unverifiable.push(`claimed destination field '${field}' is not present in the request; cannot verify (unknown is not match).`);
-    } else if (raw !== claim.destination) {
-      violations.push(`Action destination '${String(raw)}' does not match the declared claim destination '${String(claim.destination)}'.`);
     }
   }
 
