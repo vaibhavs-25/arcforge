@@ -8,7 +8,7 @@ Recent changes already in the code (this design absorbs them; it does not re-lit
 default-deny is now the posture default with an opt-out (`default_allow` / `POLICY_DEFAULT_ALLOW`);
 argument-value operators `host_in` / `domain_in` / `not_host_in` / `not_domain_in` plus non-finite
 fail-closed ordering; trusted idempotency enforcement (`requires_idempotency_key`); and bounded
-action claims v2 (typed claim, fail-closed verification, the claim digest bound into approvals,
+action claims (typed claim, fail-closed verification, the claim digest bound into approvals,
 `requires_claim`). These live in the current handler today and move into the stages below unchanged.
 Migrations have reached 009.
 
@@ -309,7 +309,7 @@ The posture and claim work added codes that flow through the same mapper: `POLIC
 - No rewrite of the pure primitives; they move unchanged into `domain/security`.
 - The LLM risk classifier and a shared (multi-instance) breaker are seams created here but
   implemented later, per the roadmap.
-- Recent hardening (default-deny by default, bounded action claims v2, the expanded operator set,
+- Recent hardening (default-deny by default, bounded action claims, the expanded operator set,
   idempotency enforcement) shipped inside the current monolithic handler. Phase 2 folds these inline
   checks into the `Policy`, `Claim`, and `Idempotency` stages with no behavior change; this doc is
   the target they move into, not a record of work still to start for them.
