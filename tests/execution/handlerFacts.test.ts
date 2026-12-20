@@ -7,7 +7,7 @@ import { MapFactSourceRegistry } from '../../src/factsource/registry.js';
 import { InMemoryFactSource } from '../../src/factsource/adapters/inMemoryFactSource.js';
 import type { FactRule } from '../../src/permissions/factRule.js';
 
-// Server-held facts — handler integration. Mirrors the claims v2 handler test
+// Server-held facts — handler integration. Mirrors the claims handler test
 // setup (everything mocked; no DB, no network). A FactResolver backed by
 // InMemoryFactSource is injected via setFactResolver.
 

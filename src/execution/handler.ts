@@ -203,7 +203,7 @@ export async function handler(
     }
     const agentIdentifier: string = authContext.identityId;
 
-    // 3b. Bounded action claim (opt-in), v2 — parse + verify the agent's declared
+    // 3b. Bounded action claim (opt-in) — parse + verify the agent's declared
     //     intent up front, so the approval flow can bind to it and the
     //     fail-closed "unknown is not match" rule can route an unverifiable claim
     //     to Review. No claim in the body -> behavior unchanged (claimPresent
@@ -300,7 +300,7 @@ export async function handler(
         // and we stay gated (fail closed).
         // The approval must match BOTH the current artifact hash (the exact tool)
         // and the current claim digest (the exact declared intent). claimDigest
-        // is null when no claim was declared, which matches pre-v2 approvals.
+        // is null when no claim was declared, which matches approvals granted without a claim.
         const approval = await getValidApproval(sql, {
           capabilityId,
           agentId: agentIdentifier,
@@ -516,7 +516,7 @@ export async function handler(
       ));
     }
 
-    // 4e. Bounded action claim (opt-in), v2 — apply the declared claim's verdict
+    // 4e. Bounded action claim (opt-in) — apply the declared claim's verdict
     //     against the actual request. The claim only ever ADDS restriction
     //     (deny/review); a fully-satisfied claim does NOT by itself force ALLOW,
     //     so the rest of the pipeline above still governs. Fail-closed rule
@@ -587,7 +587,7 @@ export async function handler(
       }
     }
 
-    // 4f. Server-held facts (opt-in, bounded action claims v2 item 5) — verify
+    // 4f. Server-held facts (opt-in) — verify
     //     the request against the customer's system of truth through a generic
     //     FactSource port. Skipped entirely when the capability declares no
     //     fact_rules (behavior unchanged). The stage only ADDS restriction:

@@ -3,7 +3,7 @@ import { handler } from '../../src/execution/handler.js';
 import type { APIGatewayProxyEvent } from 'aws-lambda';
 import { computeClaimDigest } from '../../src/common/actionClaim.js';
 
-// Bounded action claims v2 — handler-level coverage:
+// Bounded action claims — handler-level coverage:
 //  - typed-claim bounds (in/out of range), resourceId match/mismatch.
 //  - unknown claimed field -> Review (APPROVAL_REQUIRED), fail closed.
 //  - requires_claim with no claim -> CLAIM_REQUIRED.
@@ -95,7 +95,7 @@ function okFetch() {
 
 function makeEvent(body: unknown, headers: Record<string, string> = {}): APIGatewayProxyEvent {
   return {
-    requestContext: { requestId: 'req-claims-v2' },
+    requestContext: { requestId: 'req-claims' },
     httpMethod: 'POST',
     resource: '/v1/invoke/{capability_id}',
     pathParameters: { capability_id: 'cap-1' },
@@ -104,7 +104,7 @@ function makeEvent(body: unknown, headers: Record<string, string> = {}): APIGate
   } as unknown as APIGatewayProxyEvent;
 }
 
-describe('Execution Proxy Handler - Bounded Action Claims v2', () => {
+describe('Execution Proxy Handler - Bounded Action Claims', () => {
   beforeEach(async () => {
     mockFetch.mockReset();
     globalThis.fetch = mockFetch;
@@ -219,8 +219,8 @@ describe('Execution Proxy Handler - Bounded Action Claims v2', () => {
     const { getValidApproval, hasStaleApproval } = await import('../../src/permissions/approvalRepository.js');
 
     // A human approved claim A only; the approval is bound to A's digest.
-    const claimA = { maxAmount: 100 };
-    const claimB = { maxAmount: 200 }; // same shape, different declared intent
+    const claimA = { bounds: { '_body.amount': { max: 100 } } };
+    const claimB = { bounds: { '_body.amount': { max: 200 } } }; // same shape, different declared intent
     const approvedDigest = computeClaimDigest(claimA as any);
 
     (getValidApproval as any).mockImplementation((_sql: unknown, p: { claimDigest?: string | null }) =>

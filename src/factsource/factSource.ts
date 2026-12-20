@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // FactSource PORT — the generic boundary between the gateway core and a
-// customer's system of truth (server-held facts, claims v2 item 5).
+// customer's system of truth (server-held facts).
 //
 // The core verifies a request against facts the CUSTOMER controls (e.g. "is
 // this order refundable, and for how much?") rather than trusting only the

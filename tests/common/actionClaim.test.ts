@@ -6,11 +6,11 @@ import {
   type ActionClaim,
 } from '../../src/common/actionClaim.js';
 
-// Unit coverage for the bounded-action-claim engine (v2):
+// Unit coverage for the bounded-action-claim engine:
 //  - typed-claim shape validation (AJV): a malformed claim is rejected.
 //  - claim digest: canonical, deterministic regardless of key order.
 //  - evaluateClaim: bounds in/out of range, resourceId match/mismatch,
-//    unknown field -> unverifiable (fail closed), and v1 maxAmount/destination.
+//    unknown field -> unverifiable (fail closed).
 
 describe('actionClaim.validateClaim (shape)', () => {
   it('accepts a fully typed claim', () => {
@@ -19,14 +19,8 @@ describe('actionClaim.validateClaim (shape)', () => {
       resourceIds: { '_body.order_id': 'ORD-789' },
       bounds: { '_body.amount': { min: 1, max: 5000 } },
       riskTier: 'medium',
-      destination: 'acct_EXPECTED',
     };
     expect(validateClaim(claim).valid).toBe(true);
-  });
-
-  it('keeps the v1 fields valid (backward compatible)', () => {
-    expect(validateClaim({ maxAmount: 100, amountField: '_body.amount' }).valid).toBe(true);
-    expect(validateClaim({ destination: 'acct_X', destinationField: '_body.destination' }).valid).toBe(true);
   });
 
   it('rejects an unknown field', () => {
@@ -45,14 +39,14 @@ describe('actionClaim.validateClaim (shape)', () => {
 
 describe('actionClaim.computeClaimDigest (canonical, deterministic)', () => {
   it('is stable regardless of key order', () => {
-    const a = computeClaimDigest({ operation: 'charge', maxAmount: 100, riskTier: 'low' });
-    const b = computeClaimDigest({ riskTier: 'low', maxAmount: 100, operation: 'charge' });
+    const a = computeClaimDigest({ operation: 'charge', bounds: { '_body.amount': { max: 100 } }, riskTier: 'low' });
+    const b = computeClaimDigest({ riskTier: 'low', bounds: { '_body.amount': { max: 100 } }, operation: 'charge' });
     expect(a).toBe(b);
     expect(a).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('differs when the declared intent differs', () => {
-    expect(computeClaimDigest({ maxAmount: 100 })).not.toBe(computeClaimDigest({ maxAmount: 200 }));
+    expect(computeClaimDigest({ bounds: { '_body.amount': { max: 100 } } })).not.toBe(computeClaimDigest({ bounds: { '_body.amount': { max: 200 } } }));
   });
 });
 
@@ -101,13 +95,8 @@ describe('actionClaim.evaluateClaim (verify against the request)', () => {
     expect(v.kind).toBe('violation');
   });
 
-  it('keeps v1 maxAmount working as a max bound', () => {
-    expect(evaluateClaim({ maxAmount: 100 }, { _body: { amount: 50 } }).kind).toBe('ok');
-    expect(evaluateClaim({ maxAmount: 100 }, { _body: { amount: 500 } }).kind).toBe('violation');
-  });
-
-  it('keeps v1 destination matching working', () => {
-    expect(evaluateClaim({ destination: 'acct_X' }, { _body: { destination: 'acct_X' } }).kind).toBe('ok');
-    expect(evaluateClaim({ destination: 'acct_X' }, { _body: { destination: 'acct_Y' } }).kind).toBe('violation');
+  it('matches a destination via resourceIds (the old v1 destination use case)', () => {
+    expect(evaluateClaim({ resourceIds: { '_body.destination': 'acct_X' } }, { _body: { destination: 'acct_X' } }).kind).toBe('ok');
+    expect(evaluateClaim({ resourceIds: { '_body.destination': 'acct_X' } }, { _body: { destination: 'acct_Y' } }).kind).toBe('violation');
   });
 });

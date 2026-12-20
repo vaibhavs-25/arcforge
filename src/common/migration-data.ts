@@ -286,7 +286,7 @@ ALTER TABLE capabilities
   },
   {
     name: '009_bounded_action_claims_v2.sql',
-    sql: `-- Bounded action claims v2 (opt-in, additive). requires_claim: when true a
+    sql: `-- Bounded action claims (opt-in, additive). requires_claim: when true a
 -- call to this capability must carry a declared claim in its body; without one
 -- the gateway cannot review the agent's intent and denies with CLAIM_REQUIRED.
 -- Default false, mirroring how 008 added default_allow — a capability that does
@@ -305,7 +305,7 @@ ALTER TABLE approvals
   },
   {
     name: '010_server_held_facts.sql',
-    sql: `-- Server-held facts (bounded action claims v2, item 5) — opt-in, additive.
+    sql: `-- Server-held facts — opt-in, additive.
 -- fact_rules carries a per-capability rule set: WHICH facts to resolve from the
 -- customer's system of truth (through a generic FactSource port) and the checks
 -- the request must satisfy against those facts. NULL (the default) means the
