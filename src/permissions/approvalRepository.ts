@@ -15,7 +15,7 @@ export interface ApprovalRow {
   agent_id: string | null;
   artifact_hash: string;
   /**
-   * Canonical SHA-256 of the approved action claim (bounded action claims v2),
+   * Canonical SHA-256 of the approved action claim,
    * or NULL when the approval was granted without a claim. Binds the approval to
    * the agent's DECLARED INTENT, mirroring artifact_hash binding it to the tool.
    */
@@ -31,7 +31,7 @@ export interface ApprovalRow {
  * NULL) also apply.
  *
  * The claim digest is matched with IS NOT DISTINCT FROM so NULL (no claim)
- * matches NULL approvals — backward compatible with approvals granted before v2
+ * matches NULL approvals — backward compatible with approvals granted without a claim
  * — while a present digest matches only an approval granted for that exact
  * claim. Approving one claim therefore never satisfies a different claim.
  */

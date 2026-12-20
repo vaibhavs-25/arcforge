@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Bounded action claims (v2) — a typed, OPT-IN declaration of what the agent
+// Bounded action claims — a typed, OPT-IN declaration of what the agent
 // says it is about to do, verified server-side against the actual request.
 //
 // The gap this closes (RESEARCH.md §Explanation-Bound Tool Execution): an agent
@@ -168,7 +168,7 @@ export function evaluateClaim(claim: ActionClaim, params: Record<string, unknown
     }
   }
 
-  // --- Resource IDs (v2): exact expected value at each field path ---
+  // --- Resource IDs: exact expected value at each field path ---
   for (const [field, expected] of Object.entries(claim.resourceIds ?? {})) {
     const raw = getPath(params, field);
     if (raw === undefined) {

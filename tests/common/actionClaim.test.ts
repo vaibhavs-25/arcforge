@@ -6,7 +6,7 @@ import {
   type ActionClaim,
 } from '../../src/common/actionClaim.js';
 
-// Unit coverage for the bounded-action-claim engine (v2):
+// Unit coverage for the bounded-action-claim engine:
 //  - typed-claim shape validation (AJV): a malformed claim is rejected.
 //  - claim digest: canonical, deterministic regardless of key order.
 //  - evaluateClaim: bounds in/out of range, resourceId match/mismatch,

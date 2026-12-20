@@ -51,7 +51,7 @@ export interface CapabilityRow {
    */
   default_allow?: boolean;
   /**
-   * Opt-in enforcement (bounded action claims v2): when true, a call must carry
+   * Opt-in enforcement (bounded action claims): when true, a call must carry
    * a declared `claim` in its body. Without one the gateway cannot review the
    * agent's intent, so the call is denied with CLAIM_REQUIRED. Default false
    * (migration 009); unset on older rows reads as falsy, so behavior is
@@ -59,7 +59,7 @@ export interface CapabilityRow {
    */
   requires_claim?: boolean;
   /**
-   * Opt-in (server-held facts, bounded action claims v2 item 5): a rule set that
+   * Opt-in (server-held facts): a rule set that
    * verifies the request against the customer's system of truth through a
    * generic FactSource port. Normalized to FactRule[] by parseFactRules. NULL /
    * undefined (the default, migration 010) means the fact-verification stage is
